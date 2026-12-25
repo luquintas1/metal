@@ -8,6 +8,7 @@ use crate::mixer::{ALL, Line, Mixer};
 use crate::settings::{self, Settings};
 use crate::sp::{self, Login, Setup, Spotify};
 use crate::themes::THEMES;
+use crate::update::{self, State};
 use crate::{care, colors, dock, fonts, keys, quick, shortcuts, sys};
 use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, SecretInput, Tx, Waker, WheelEvent, col, el, icon, row, secret_input};
 use std::cell::Cell;
@@ -61,6 +62,8 @@ enum Set {
     Switch(&'static str, fn(&mut Settings) -> &mut bool),
     /// Name, what there is to choose from, and the one it changes
     Choice(&'static str, &'static [&'static str], fn(&mut Settings) -> &mut usize),
+    /// Which version this is, and the way to the next one
+    Update,
     /// The shortcuts, which are in a file of their own
     Keys,
     /// What it needs to play: this one is not in the files of the settings
@@ -68,14 +71,16 @@ enum Set {
 }
 
 /// These change every program, through `appearance.ps1`. The others are only of Metal
-const SHARED: [usize; 4] = [0, GENERAL, GENERAL + 1, GENERAL + 2];
+const SHARED: [usize; 4] = [0, WINDOWS + 1, WINDOWS + 2, WINDOWS + 3];
 /// The first row of each page. The arrows go from one page to the other by themselves
 pub const FONT: usize = 3;
-pub const GENERAL: usize = 5;
-pub const DOCK: usize = 14;
-pub const KEYS: usize = 19;
-pub const SPOTIFY: usize = 20;
-const PAGES: [(&str, usize); 6] = [("Cores", 0), ("Letra", FONT), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
+pub const WINDOWS: usize = 5;
+pub const GENERAL: usize = 9;
+pub const UPDATE: usize = 16;
+pub const DOCK: usize = 17;
+pub const KEYS: usize = 22;
+pub const SPOTIFY: usize = 23;
+const PAGES: [(&str, usize); 7] = [("Cores", 0), ("Letra", FONT), ("Janelas", WINDOWS), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
 /// The last page is only for who has the player
 fn pages() -> &'static [(&'static str, usize)] {
     &PAGES[..PAGES.len() - !sp::there() as usize]
@@ -83,12 +88,13 @@ fn pages() -> &'static [(&'static str, usize)] {
 fn sets() -> usize {
     if sp::there() { SETS.len() } else { SPOTIFY }
 }
-static SETS: [Set; 21] = [
+static SETS: [Set; 24] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
     Set::Font,
     Set::Number("Tamanho da letra", "%", settings::TEXT, 5, |s| &mut s.text),
+    Set::Switch("Organizar as janelas", |s| &mut s.tiles),
     Set::Number("Cantos", "px", settings::RADIUS, 1, |s| &mut s.radius),
     Set::Number("Espaço entre janelas", "px", settings::GAP, 1, |s| &mut s.gap),
     Set::Number("Opacidade sem foco", "%", settings::DIM, 5, |s| &mut s.dim),
@@ -98,6 +104,8 @@ static SETS: [Set; 21] = [
     Set::Switch("Ilha", |s| &mut s.island),
     Set::Switch("Notificações", |s| &mut s.toasts),
     Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
+    Set::Switch("Procurar atualizações", |s| &mut s.updates),
+    Set::Update,
     Set::Choice("Posição", &settings::SIDES, |s| &mut s.dock.side),
     Set::Number("Tamanho dos ícones", "px", settings::SIZE, 2, |s| &mut s.dock.size),
     Set::Number("Ampliação sob o mouse", "%", settings::ZOOM, 10, |s| &mut s.dock.zoom),
@@ -133,11 +141,12 @@ pub struct Panel {
 pub fn setup(s: &mut Panel, waker: Waker) {
     s.mixer.listen(waker.clone());
     s.sp.listen(waker.clone());
+    update::listen(waker.clone());
     s.hub.listen(waker);
 }
 
 pub fn poll(s: &mut Panel, clock: f64, tx: &mut Tx) -> bool {
-    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + if matches!(s.kind, Kind::Quick | Kind::Pet) { s.hub.version() } else { 0 };
+    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet) { s.hub.version() } else { 0 };
     // Without a screen it is as if it was always open
     let shown = s.me.as_ref().map_or(cfg!(test), |m| m.is_visible());
     let moved = care::poll(s, shown, clock, tx);
@@ -180,6 +189,12 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
     };
     me.place(DisplayTarget::UnderPointer, place);
     me.open();
+}
+
+/// From the bar, to where the new version is installed
+pub fn show_update(s: &mut Panel, tx: &mut Tx) {
+    toggle(s, tx, Kind::Settings);
+    s.picked = UPDATE;
 }
 
 pub fn on_focus(s: &mut Panel, focused: bool, tx: &mut Tx) {
@@ -273,6 +288,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     show_font(s);
                 }
                 Key::Enter if matches!(SETS[s.picked], Set::Switch(..)) => step(SETS[s.picked], 0),
+                Key::Enter if matches!(SETS[s.picked], Set::Update) => update::press(),
                 _ => return false,
             }
         }
@@ -321,7 +337,7 @@ fn step(set: Set, by: i32) {
             let v = of(s);
             *v = if by == 0 { !*v } else { by > 0 };
         }
-        Set::Keys | Set::Spotify => {}
+        Set::Update | Set::Keys | Set::Spotify => {}
     });
 }
 
@@ -595,6 +611,43 @@ fn spotify(s: &Panel) -> El {
     col().w_full().child(first).child(second).child(third)
 }
 
+/// This version, and the next one when there is one
+fn version(on: bool) -> El {
+    let state = update::now();
+    let (says, press) = match &state {
+        State::Unknown => (String::new(), Some("Procurar")),
+        State::Looking => ("procurando...".into(), None),
+        State::Current => ("é a mais nova".into(), Some("Procurar")),
+        State::Ready(r) => (format!("saiu a {}", r.version), Some("Atualizar")),
+        State::Bringing(r) => (format!("baixando a {}...", r.version), None),
+        State::Installing(r) => (format!("instalando a {}...", r.version), None),
+        State::Failed(..) => (String::new(), Some("Tentar de novo")),
+    };
+    let new = matches!(state, State::Ready(_) | State::Failed(_, Some(_)));
+    let page = new.then(|| button("update-page", "O que mudou ↗", false, |_, _| sys::open(update::PAGE, "")));
+    let go = press.map(|name| button("update-go", name, new, |s, _| {
+        s.picked = UPDATE;
+        update::press();
+    }));
+    let first = row().w_full().h(28.0).center_y().gap(8.0)
+        .child(t(format!("Versão {}", update::MINE), BODY, if on { ink() } else { muted() }).grow(1.0))
+        .child(t(says, SMALL, if new { accent() } else { faint() }));
+    let out = col().w_full().px(12.0).py(4.0).gap(4.0);
+    // One button fits beside the version. With what is new, or what went wrong, they go below
+    if !new {
+        let out = out.child(first.children(go));
+        return match state {
+            State::Failed(why, _) => out.child(t(why, SMALL, muted()).w_full().max_lines(2)),
+            _ => out,
+        };
+    }
+    let why = match state {
+        State::Failed(why, _) => why,
+        _ => "O metal fecha e volta sozinho em alguns segundos",
+    };
+    out.child(first).child(t(why, SMALL, muted()).w_full().max_lines(2)).child(row().gap(8.0).children(go).children(page))
+}
+
 fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
     let name_of = |name: &'static str| t(name, BODY, if i == s.picked { ink() } else { muted() }).grow(1.0);
     let tall = |name: &'static str, value: String, control: El| {
@@ -635,6 +688,7 @@ fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
             let control = row().w_full().h(26.0).padding(2.0).gap(2.0).radius(radius() * 0.5).border(1.0, line()).children(all.iter().enumerate().map(one).collect::<Vec<_>>());
             tall(name, String::new(), control)
         }
+        Set::Update => version(i == s.picked),
         Set::Keys => shortcuts::view(s),
         Set::Spotify => spotify(s),
         Set::Switch(name, of) => row().role("switch").label(name).w_full().h(36.0).px(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
@@ -666,8 +720,9 @@ fn settings_view(s: &Panel) -> El {
             .child(t(name, STRONG, if on { ink() } else { faint() }));
         at_once(if on { out.fill(raised()) } else { out.hover_fill(hover()) })
     };
-    let line = |first: usize| row().w_full().gap(2.0).children(pages().iter().enumerate().skip(first).take(3).map(tab).collect::<Vec<_>>());
-    let tabs = at_once(col().key("tabs")).w_full().gap(2.0).mb(4.0).child(line(0)).child(line(3));
+    let half = pages().len().div_ceil(2);
+    let line = |first: usize| row().w_full().gap(2.0).children(pages().iter().enumerate().skip(first).take(half).map(tab).collect::<Vec<_>>());
+    let tabs = at_once(col().key("tabs")).w_full().gap(2.0).mb(4.0).child(line(0)).child(line(half));
     let mut out = at_once(col().key("settings")).w_full().padding(8.0).child(tabs);
     let first = pages()[page].1;
     for i in first..pages().get(page + 1).map_or(sets(), |p| p.1) {
@@ -772,12 +827,19 @@ pub mod tests {
         assert_eq!(press(&mut rt, &format!("font-{second}"), 0.5).font, second);
         fits(&rt);
 
-        press(&mut rt, "tab-Geral", 0.5);
+        press(&mut rt, "tab-Janelas", 0.5);
         wait(&mut rt);
+        let tiles = format!("set-{WINDOWS}");
+        assert!(!press(&mut rt, &tiles, 0.3).tiles);
+        assert!(press(&mut rt, &tiles, 0.9).tiles);
         assert_eq!(press(&mut rt, "slider-Cantos", 0.5).radius, 12);
         assert_eq!(press(&mut rt, "slider-Cantos", 0.999).radius, 24);
         assert_eq!(press(&mut rt, "slider-Espaço entre janelas", 0.001).gap, 0);
-        let bunny = format!("set-{}", GENERAL + 3);
+        fits(&rt);
+
+        press(&mut rt, "tab-Geral", 0.5);
+        wait(&mut rt);
+        let bunny = format!("set-{GENERAL}");
         assert!(!press(&mut rt, &bunny, 0.3).bunny);
         assert!(press(&mut rt, &bunny, 0.9).bunny);
         fits(&rt);
@@ -810,6 +872,29 @@ pub mod tests {
         // From the first one up to the last, and over the two pages that the arrows do not change
         assert_eq!((key(Key::Right).dock.trash, key(Key::Left).dock.trash), (true, false));
         assert_eq!(rt.state.first, fonts::all().len() - FONTS);
+    }
+
+    #[test]
+    fn the_new_version_has_its_place() {
+        let mut rt = panel(Kind::Settings);
+        assert!(matches!(SETS[UPDATE], Set::Update));
+        rt.update(|s, _| s.picked = UPDATE);
+        roll(&mut rt, "");
+        assert!(at(&rt, "update-go").is_some() && at(&rt, "update-page").is_none());
+        // Whatever it has to say, and with bigger letters
+        settings::change(|s| s.text = settings::TEXT.1);
+        let r = update::pretend;
+        for (state, press, page) in [
+            (State::Looking, false, false), (State::Current, true, false), (State::Ready(r()), true, true), (State::Bringing(r()), false, false),
+            (State::Installing(r()), false, false), (State::Failed("a versão nova ainda não tem instalador", None), true, false),
+            (State::Failed("o arquivo baixado não confere", Some(r())), true, true),
+        ] {
+            update::set(state.clone());
+            rt.update(|_, _| {});
+            roll(&mut rt, "");
+            assert_eq!((at(&rt, "update-go").is_some(), at(&rt, "update-page").is_some()), (press, page), "{state:?}");
+            fits(&rt);
+        }
     }
 
     #[test]
@@ -878,8 +963,8 @@ pub mod tests {
         assert_eq!(press(&mut rt, "choice-Embaixo", 0.5).side, 0);
         assert_eq!(press(&mut rt, "slider-Tamanho dos ícones", 0.5).size, 52);
         assert_eq!(press(&mut rt, "slider-Ampliação sob o mouse", 0.001).zoom, 0);
-        assert!(press(&mut rt, "set-17", 0.5).hide);
-        assert!(!press(&mut rt, "set-18", 0.5).trash);
+        assert!(press(&mut rt, &format!("set-{}", DOCK + 3), 0.5).hide);
+        assert!(!press(&mut rt, &format!("set-{}", DOCK + 4), 0.5).trash);
         press(&mut rt, "tab-Cores", 0.5);
         assert!(at(&rt, "color-Azul").is_some());
     }

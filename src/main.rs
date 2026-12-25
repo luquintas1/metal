@@ -57,6 +57,7 @@ mod themes;
 mod timer;
 mod toasts;
 mod tree;
+mod update;
 mod wm;
 mod worker;
 mod yt;
@@ -335,7 +336,10 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("fonte", |s| { s.kind = panel::Kind::Settings; s.picked = panel::FONT }),
             ("atalhos", |s| { s.kind = panel::Kind::Settings; s.picked = panel::KEYS }),
             ("spotify", |s| { s.kind = panel::Kind::Settings; s.picked = panel::SPOTIFY }),
+            ("janelas", |s| { s.kind = panel::Kind::Settings; s.picked = panel::WINDOWS }),
             ("geral", |s| { s.kind = panel::Kind::Settings; s.picked = panel::GENERAL }),
+            #[cfg(debug_assertions)]
+            ("atualizar", |s| { s.kind = panel::Kind::Settings; s.picked = panel::UPDATE; update::set(update::State::Ready(update::pretend())) }),
             #[cfg(debug_assertions)]
             ("algodao", |s| { s.kind = panel::Kind::Settings; settings::change(|s| (s.theme, s.bar) = (10, 0xff8fc7)) }),
             ("frosted", |s| { s.kind = panel::Kind::Settings; settings::change(|s| s.theme = 1) }),
@@ -439,6 +443,8 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             scenes: &[
                 #[cfg(debug_assertions)]
                 ("coelho", bar::neglect),
+                #[cfg(debug_assertions)]
+                ("atualizar", bar::outdate),
                 #[cfg(debug_assertions)]
                 ("notebook", bar::pretend), ("balanco", |s| s.logo.swing(-0.2)), ("balanco-volta", |s| s.logo.swing(-0.6)),
             ],
@@ -630,7 +636,7 @@ fn demo() -> hub::Snap {
         date: "qui 24 dez".into(), time: "15:42".into(), focused: 3,
         wm: Some(Wm { workspaces: vec![space("1", false, false), space("2", true, true), space("3", false, false)], ..Default::default() }),
         windows: vec![Window { handle: 3, title: "nvim ~/metal/src/main.rs".into(), app_id: String::new(), exe: r"C:\t\Terminal.exe".into() }],
-        settings: Default::default(), pet: Default::default(),
+        settings: Default::default(), update: None, pet: Default::default(),
         dock: vec![app("Comet", true, &[1, 2]), app("Explorer", true, &[]), app("Terminal", false, &[3]), app("Claude", false, &[4])],
         island: 0.0, taskbar: false, trash: true, recent: vec![3, 1, 2, 4],
     }

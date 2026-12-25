@@ -57,6 +57,9 @@ Name: "{userstartup}\Metal"; Filename: "{app}\metal.exe"; Tasks: startup
 Filename: "{app}\metal.exe"; Description: "Abrir o metal agora"; Flags: nowait postinstall skipifsilent
 
 [Code]
+var
+  Closed: String;
+
 procedure Leave;
 var
   Code: Integer;
@@ -67,8 +70,19 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  Closed := ExpandConstant('{app}\metal.exe');
   Leave;
   Result := '';
+end;
+
+{ An update started by metal itself (src/update.rs) opens it again, also if the files could not be
+  changed: nobody should be left without a taskbar and without metal }
+procedure DeinitializeSetup;
+var
+  Code: Integer;
+begin
+  if (ExpandConstant('{param:REOPEN|0}') = '1') and (Closed <> '') and FileExists(Closed) then
+    Exec(Closed, '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);

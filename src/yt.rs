@@ -207,7 +207,7 @@ pub fn pictures(folder: &str, files: &[(String, String)], wanted: impl Fn() -> b
 }
 
 /// Windows' own
-fn curl() -> Command {
+pub fn curl() -> Command {
     let mut c = quiet(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\curl.exe"));
     c.arg("-s");
     c

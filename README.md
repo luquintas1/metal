@@ -8,7 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, which can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub every 3 hours whether there is a new version. Both can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -26,6 +26,12 @@ Get-FileHash metal-0.1.1-setup.exe
 Enquanto está aberto, o metal esconde a barra de tarefas, organiza as janelas, usa atalhos com `Alt` e mostra as notificações no lugar do Windows.
 Tudo volta quando ele fecha: `Alt-Espaço` e `/sair`. A busca, a organização das janelas e as notificações se ajustam no `/config`.
 
+### Atualizar
+
+Quando sai uma versão nova, a barra mostra `↑` e o número dela. Um clique leva ao `/config`, **Geral**, onde ficam o botão **Atualizar** e o que mudou.
+O metal baixa o instalador da release, confere o SHA-256 que o GitHub informa, fecha, instala e volta sozinho. Nada é instalado sem o clique.
+Para ele não procurar: **Procurar atualizações**, no mesmo lugar. A 0.1.1 e as anteriores ainda não têm isso: instale a nova por cima.
+
 Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes ficam em `%LOCALAPPDATA%\Metal`; apague a pasta se não quiser guardar.
 
 ### O que não vem junto
@@ -42,7 +48,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
-| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Geral**: cantos, espaço entre janelas, opacidade das janelas sem foco, o que o metal mostra, e se ele mede a internet. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
@@ -114,8 +120,9 @@ Pelo teclado: as setas escolhem, `Enter` faz. Desligado no `/config`, o tempo n�
 
 ## Janelas
 
-O metal organiza as janelas sozinho. `/janelas` no spotlight desliga e liga de novo; `Alt-Shift-e` só desliga. A escolha fica no
-`metal.json` (`tiles`).
+O metal organiza as janelas sozinho. Para desligar: `/config`, **Janelas**, **Organizar as janelas**. `/janelas` no spotlight faz o mesmo, e `Alt-Shift-e`
+só desliga. Sem isso não há workspaces nem os atalhos das janelas, e cada uma fica onde você puser; a barra, o dock e o resto continuam.
+A escolha fica no `metal.json` (`"tiles": false`).
 
 Os atalhos ficam no `keys.txt`, que começa [assim](src/keys.txt), e dá para mudar de dois jeitos, que mexem no mesmo arquivo:
 
@@ -139,6 +146,7 @@ Janelas de programas abertos como administrador não se mexem: o Windows não de
 O metal não coleta dados e não tem telemetria. O que sai do computador:
 
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
+- Uma pergunta à API do GitHub a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Para desligar: `/config`, **Geral**, **Procurar atualizações**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
@@ -152,7 +160,7 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Committers, reviewers e approvers: [luquintas1](https://github.com/luquintas1)
 - Privacidade: a seção [acima](#privacidade)
 
-Só é assinado o que o [GitHub Actions](.github/workflows/release.yml) compilou a partir deste repositório.
+Só é assinado o que o [GitHub Actions](.github/workflows/build.yml) compilou a partir deste repositório.
 
 ## Compilar
 
@@ -161,10 +169,14 @@ cargo build --release
 ```
 
 Precisa do Rust e das Build Tools do Visual Studio, com o SDK do Windows. A primeira vez leva uns 15 minutos, por causa do Rune.
-O instalador sai do [Inno Setup](https://jrsoftware.org/isinfo.php), com os passos do [workflow](.github/workflows/release.yml). O ícone, do `assets/icon.py`.
+O instalador sai do [Inno Setup](https://jrsoftware.org/isinfo.php), com os passos do [workflow](.github/workflows/build.yml). O ícone, do `assets/icon.py`.
 
 Quem guarda os ajustes com os dotfiles pode pôr um `metal.json` em `~/dotfiles`, ou na pasta da variável `DOTFILES`: o metal usa essa pasta
 no lugar da `%LOCALAPPDATA%\Metal`. Se houver um `appearance.ps1` nela, ele recebe `-Accent`, `-Radius`, `-Gap` e `-Dim` a cada mudança, para levar o visual a outros programas.
+
+## Contribuir
+
+Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Código
 
@@ -184,6 +196,7 @@ no lugar da `%LOCALAPPDATA%\Metal`. Se houver um `appearance.ps1` nela, ele rece
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
 - `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
+- `src/update.rs`: pergunta ao GitHub se há versão nova, baixa, confere e chama o instalador
 - `src/settings.rs`: os ajustes do `/config`, e como são guardados
 - `src/bunny.rs`, `src/bunny.wgsl`: o que o coelhinho faz, e o modelo 3D dele. Só vive no monitor principal, com 1800 pontos ou mais de largura
 - `src/pet.rs`: o que o coelhinho precisa, e o que o tempo e os cuidados mudam. `src/care.rs`: a casinha. `src/hop.rs`: o jogo
@@ -198,7 +211,10 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window spot --scene youtube --snap youtube.png
     cargo run -- --window panel --scene mixer --snap mixer.png
     cargo run -- --window panel --scene config --snap config.png
+    cargo run -- --window panel --scene janelas --snap config-janelas.png
     cargo run -- --window panel --scene dock --snap config-dock.png
+    cargo run -- --window panel --scene atualizar --snap config-atualizar.png
+    cargo run -- --window bar-0 --scene atualizar --size 1920x32 --snap barra-atualizar.png
     cargo run -- --window panel --scene fonte --snap config-fonte.png
     cargo run -- --window panel --scene atalhos --snap config-atalhos.png
     cargo run -- --window panel --scene rapido --snap rapido.png

@@ -63,6 +63,7 @@ pub struct Snap {
     pub trash: bool, // There is something in it
     pub island: f32, // Room for it in the middle of the bar, in points. Also always the current one
     pub settings: crate::settings::Settings, // Always the current ones, whatever is published
+    pub update: Option<String>, // A version that is newer than this one
     pub pet: crate::pet::Look, // How the bunny is. Always the current one too
 }
 

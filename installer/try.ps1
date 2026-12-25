@@ -24,7 +24,13 @@ if (-not $NoOpen) {
   Check ((& $mine).Count -eq 0) 'the open one was closed'
   Start-Process $exe
   Start-Sleep 5
-  Check ((& $mine).Count -eq 2) 'it opens again'
+  $old = (& $mine).Id
+  Check ($old.Count -eq 2) 'it opens again'
+  # As src/update.rs does it
+  Check ((Run $Setup ($install + '/REOPEN=1')) -eq 0) 'updates'
+  Start-Sleep 8
+  $new = (& $mine).Id
+  Check ($new.Count -eq 2 -and -not ($new | Where-Object { $_ -in $old })) 'the new one opened by itself'
 }
 Check ((Run "$Dir\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')) -eq 0) 'removes'
 # The uninstaller goes on from a copy of itself

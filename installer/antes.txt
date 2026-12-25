@@ -1,7 +1,7 @@
 ﻿O metal muda a área de trabalho enquanto está aberto:
 
 - A barra de tarefas do Windows fica escondida. No lugar entram a barra do metal, no topo, e o dock
-- As janelas são organizadas lado a lado, com atalhos no teclado (Alt com outras teclas). Dá para desligar com /janelas
+- As janelas são organizadas lado a lado, com atalhos no teclado (Alt com outras teclas). Dá para desligar no /config, em Janelas
 - As notificações aparecem no metal. Para as do Windows não aparecerem junto, o Assistente de Foco vai para "Somente alarmes"
 - Alt-Espaço abre a busca do metal
 
@@ -10,6 +10,7 @@ Tudo volta ao que era quando ele fecha: digite /sair na busca. Se ele cair, volt
 O que sai pela rede:
 
 - Um ping para 1.1.1.1 a cada 5 segundos, que mede a qualidade da internet. Dá para desligar no /config, em Geral
+- Uma pergunta ao GitHub a cada 3 horas: se saiu uma versão nova. Só instala se você clicar. Dá para desligar no /config, em Geral
 - O que você busca com /yt vai para o YouTube, só quando você usa
 
 O metal não coleta dados e não tem telemetria. Os ajustes ficam neste computador, em %LOCALAPPDATA%\Metal.

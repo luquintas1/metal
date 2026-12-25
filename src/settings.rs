@@ -30,6 +30,7 @@ pub struct Settings {
     pub toasts: bool, // The notifications are shown by Metal, and not by Windows
     pub tiles: bool, // Metal puts each window in its place
     pub ping: bool, // How good the internet is gets measured, which sends something out
+    pub updates: bool, // GitHub is asked whether there is a new version
     pub dock: Dock,
 }
 
@@ -56,7 +57,7 @@ impl Default for Dock {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, bunny: true, flow: true, numbers: true, island: true, toasts: true, tiles: true, ping: true, dock: Dock::default() }
+        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, bunny: true, flow: true, numbers: true, island: true, toasts: true, tiles: true, ping: true, updates: true, dock: Dock::default() }
     }
 }
 
@@ -141,6 +142,7 @@ fn load(dir: &Path) -> Settings {
         toasts: on("toasts", old.toasts),
         tiles: on("tiles", old.tiles),
         ping: on("ping", old.ping),
+        updates: on("updates", old.updates),
         dock: {
             let (d, old) = (&own["dock"], old.dock);
             Dock {
@@ -234,12 +236,12 @@ fn saver() -> Sender<()> {
 
 fn save(dir: &Path, new: Settings) -> Result<(), String> {
     let old = load(dir);
-    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.bunny, s.flow, s.numbers, s.island, s.toasts, s.tiles, s.ping, s.dock);
+    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.bunny, s.flow, s.numbers, s.island, s.toasts, s.tiles, (s.ping, s.updates), s.dock);
     if own(&old) != own(&new) {
         let d = new.dock;
         let bar = (new.bar != OF_THEME).then(|| format!("#{:06x}", new.bar));
         let dock = json!({ "side": SIDE_NAMES[d.side], "size": d.size, "zoom": d.zoom, "hide": d.hide, "trash": d.trash });
-        let all = json!({ "theme": THEMES[new.theme].name, "bar": bar, "font": new.font, "text": new.text, "bunny": new.bunny, "flow": new.flow, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "tiles": new.tiles, "ping": new.ping, "dock": dock });
+        let all = json!({ "theme": THEMES[new.theme].name, "bar": bar, "font": new.font, "text": new.text, "bunny": new.bunny, "flow": new.flow, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "tiles": new.tiles, "ping": new.ping, "updates": new.updates, "dock": dock });
         let text = serde_json::to_string_pretty(&all).unwrap_or_default();
         std::fs::write(dir.join("metal.json"), text + "\n").map_err(|e| e.to_string())?;
     }
@@ -298,7 +300,7 @@ mod tests {
             [IO.File]::WriteAllText(\"$PSScriptRoot\\appearance.json\", \"{`\"accent`\": `\"$Accent`\", `\"radius`\": $Radius, `\"gap`\": $Gap, `\"dim`\": $Dim}\")";
         std::fs::write(dir.join("appearance.ps1"), script).unwrap();
         let dock = Dock { side: 1, size: 40, zoom: 0, hide: true, trash: false };
-        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, bunny: false, toasts: false, tiles: false, ping: false, dock, ..Default::default() };
+        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, bunny: false, toasts: false, tiles: false, ping: false, updates: false, dock, ..Default::default() };
         save(&dir, own).unwrap();
         assert!(dir.join("metal.json").exists() && !dir.join("appearance.json").exists());
         let all = Settings { accent: 0x00d56e, radius: 4, gap: 0, dim: 100, ..own };

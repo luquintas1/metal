@@ -259,7 +259,7 @@ fn foot(s: &Panel, f: &File) -> El {
         }
         None => {
             let wrong = f.wrong.map(|n| format!("A linha {n} do keys.txt não faz sentido"));
-            let off = (!settings::now().tiles).then(|| "Só valem com as janelas ligadas: /janelas".to_string());
+            let off = (!settings::now().tiles).then(|| "Só valem com as janelas organizadas: aba Janelas".to_string());
             let bad = s.keys.why.clone().or(wrong);
             let color = if bad.is_some() { accent() } else { faint() };
             let text = bad.or(off).unwrap_or_else(|| "Clique nas teclas para trocar, no + para somar".into());

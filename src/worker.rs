@@ -178,6 +178,7 @@ pub fn run(hub: Arc<Hub>, index: SharedIndex, dirty: Sender<()>, events: Receive
         let wm_now: Arc<Mutex<Option<Wm>>> = Arc::default();
         net::run(dirty.clone());
         crate::quality::run(net::now, dirty.clone());
+        crate::update::run(net::now);
         wm::follow(wm_now.clone(), dirty);
         let (mut meter, mut snap) = (sys::Meter::default(), Snap::default());
         let mut owners: HashMap<isize, (String, String)> = HashMap::new();
@@ -208,6 +209,7 @@ pub fn run(hub: Arc<Hub>, index: SharedIndex, dirty: Sender<()>, events: Receive
 
             snap.net = net::now();
             snap.quality = crate::quality::now();
+            snap.update = crate::update::news();
             snap.wm = wm_now.lock().unwrap().clone();
             let known = |h: isize| snap.wm.as_ref().is_some_and(|wm| wm.windows.iter().any(|w| w.0 == h));
             let handles = sys::windows(&known);

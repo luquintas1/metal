@@ -45,7 +45,7 @@ fn tags(x: &Snap) -> Vec<String> {
 /// Whether the left side of this monitor's bar looks different, or the island needs other room
 fn moved(old: &Snap, new: &Snap, monitor: (i32, i32)) -> bool {
     let left = |x| spaces(x, monitor).into_iter().map(|w| (w.name.clone(), w.focused, w.shown)).collect::<Vec<_>>();
-    left(old) != left(new) || tags(old) != tags(new) || old.island != new.island || old.net.level != new.net.level
+    left(old) != left(new) || tags(old) != tags(new) || old.update != new.update || old.island != new.island || old.net.level != new.net.level
 }
 
 pub fn poll(s: &mut Bar, clock: f64, tx: &mut Tx) -> bool {
@@ -144,6 +144,11 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     let mut left = row().h_full().center_y().child(logo).child(numbers);
     for tag in tags(x) {
         left = left.child(pops(row().key(format!("tag-{tag}")).ml(8.0).px(6.0).h(18.0).radius(radius() * 0.3).center_y().fill(accent()).child(t(tag, SMALL, bg()))));
+    }
+    if let Some(version) = &x.update {
+        left = left.child(pops(row().key("update").role("button").label(format!("Atualizar o metal para a versão {version}")).ml(8.0).px(6.0).h(18.0).radius(radius() * 0.3).center_y().fill(raised()).hover_fill(hover())
+            .on_press(|s: &mut Bar| if let Some(p) = &s.panel { p.update(panel::show_update) })
+            .child(t(format!("↑ {version}"), SMALL, accent()))));
     }
     let title = row().grow(1.0).min_w(0.0).ml(12.0).gap(8.0).center_y()
         .child(t("❯", BODY, accent())).child(t(x.title(), BODY, muted()).truncate());
@@ -281,6 +286,15 @@ pub fn pretend(s: &mut Bar) {
     (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
 }
 
+/// For the pictures: a newer version has come out
+#[cfg(debug_assertions)]
+pub fn outdate(s: &mut Bar) {
+    let mut x = (*s.snap).clone();
+    x.update = Some(crate::update::pretend().version);
+    s.hub.publish(x);
+    (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
+}
+
 /// For the pictures: a bunny that nobody took care of
 #[cfg(debug_assertions)]
 pub fn neglect(s: &mut Bar) {
@@ -392,6 +406,18 @@ mod tests {
         change(&hub, |x| x.memory = 0.1);
         let x: Vec<f32> = roll(&mut rt, "space-focus").iter().map(|r| r.unwrap()[0]).collect();
         glides(&x, from, from + CELL.0);
+    }
+
+    #[test]
+    fn it_tells_about_a_new_version() {
+        let (hub, mut rt) = bar((0, 0));
+        assert_eq!(at(&rt, "update"), None);
+        let clock = at(&rt, "clock");
+        change(&hub, |x| x.update = Some("0.10.0".into()));
+        roll(&mut rt, "");
+        assert!(at(&rt, "update").is_some());
+        // Nothing beside the title makes room for it
+        assert_eq!(at(&rt, "clock"), clock);
     }
 
     #[test]
