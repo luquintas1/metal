@@ -1,0 +1,79 @@
+# Os atalhos das janelas, quando o metal cuida delas (`/janelas` na busca).
+#   teclas (uma ou mais) = o que fazem
+# Também dá para mudar no /config, aba Atalhos: é este mesmo arquivo. Ao salvar já vale.
+# Uma linha errada aparece na barra. Sem teclas antes do = a ação fica sem atalho.
+#
+#   focus, move, monitor  left right up down   foco, janela e workspace inteiro
+#   width, height         porcentagem da tela
+#   space, send           número do workspace: ir, ou levar a janela junto
+#   next, previous, last  outros workspaces
+#   max, full, float, min liga e desliga
+#   cycle                 entre as flutuantes e as outras
+#   close, pause, redraw, reload
+#   mode NOME             só as teclas de [NOME] valem, até `mode`
+#   off                   para de cuidar das janelas (`/janelas` liga de novo)
+#   run PROGRAMA ...      sem aspas no caminho
+
+alt+h alt+left = focus left
+alt+l alt+right = focus right
+alt+k alt+up = focus up
+alt+j alt+down = focus down
+
+alt+shift+h alt+shift+left = move left
+alt+shift+l alt+shift+right = move right
+alt+shift+k alt+shift+up = move up
+alt+shift+j alt+shift+down = move down
+
+alt+u = width -2
+alt+p = width +2
+alt+o = height +2
+alt+i = height -2
+alt+r = mode resize
+
+alt+t = max
+alt+f = full
+alt+shift+space = float
+alt+m = min
+alt+c = cycle
+alt+shift+q = close
+
+alt+s = next
+alt+a = previous
+alt+d = last
+alt+1 = space 1
+alt+2 = space 2
+alt+3 = space 3
+alt+4 = space 4
+alt+5 = space 5
+alt+6 = space 6
+alt+7 = space 7
+alt+8 = space 8
+alt+9 = space 9
+alt+shift+1 = send 1
+alt+shift+2 = send 2
+alt+shift+3 = send 3
+alt+shift+4 = send 4
+alt+shift+5 = send 5
+alt+shift+6 = send 6
+alt+shift+7 = send 7
+alt+shift+8 = send 8
+alt+shift+9 = send 9
+alt+shift+a = monitor left
+alt+shift+f = monitor right
+alt+shift+d = monitor up
+alt+shift+s = monitor down
+
+alt+shift+p = pause
+alt+shift+r = reload
+alt+shift+w = redraw
+alt+shift+e = off
+
+alt+enter = run wt
+alt+e = run explorer
+
+[resize]
+h left = width -2
+l right = width +2
+k up = height +2
+j down = height -2
+escape enter = mode

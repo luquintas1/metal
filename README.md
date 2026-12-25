@@ -1,0 +1,222 @@
+# Metal
+
+Uma área de trabalho nova para o Windows, em um programa só: barra no topo, dock, busca, notificações e janelas que se organizam sozinhas.
+Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do OpenCode.
+
+![A barra, a configuração, a casinha do coelhinho e o painel rápido](docs/metal.png)
+
+## Instalar
+
+Baixe o `metal-...-setup.exe` da [última versão](https://github.com/luquintas1/metal/releases/latest) e abra. Precisa do Windows 10 (2004) ou 11, de 64 bits.
+Não pede administrador: instala só para você.
+
+**O instalador ainda não é assinado.** O Windows mostra "O Windows protegeu o computador": clique em **Mais informações** e em **Executar assim mesmo**.
+Para conferir o arquivo antes, compare com o `SHA256SUMS.txt` da mesma página:
+
+```powershell
+Get-FileHash metal-0.1.0-setup.exe
+```
+
+Enquanto está aberto, o metal esconde a barra de tarefas, organiza as janelas, usa atalhos com `Alt` e mostra as notificações no lugar do Windows.
+Tudo volta quando ele fecha: `Alt-Espaço` e `/sair`. A busca, a organização das janelas e as notificações se ajustam no `/config`.
+
+Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes ficam em `%LOCALAPPDATA%\Metal`; apague a pasta se não quiser guardar.
+
+### O que não vem junto
+
+- `/yt` toca no [mpv](https://mpv.io) com o [yt-dlp](https://github.com/yt-dlp/yt-dlp), se estiverem no `PATH` ou em `%USERPROFILE%\tools`. Sem eles, o vídeo abre no navegador
+- `/sp`, do Spotify, usa um tocador à parte que ainda não é publicado. Sem ele, os comandos e a aba do Spotify não aparecem
+
+## O que tem
+
+| Onde | O que faz |
+| --- | --- |
+| `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, arquivos, contas e `/comandos` |
+| `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
+| `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
+| `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
+| `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Geral**: cantos, espaço entre janelas, opacidade das janelas sem foco, e o que o metal mostra. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
+| `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
+| `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
+| O giroscópio, ao lado da hora | Em 3D: o anel de fora acende com os minutos, o de dentro com as horas |
+| Ilha, no relógio | Cresce com a música (capa, tempo e nome), o volume, o timer e o que acabou de mudar. Com o mouse em cima, ou um clique, abre o player, o calendário e o timer. Desliga no `/config` |
+| Notificações | As de todos os programas aparecem embaixo da barra, à direita, no lugar das do Windows. Clique: vai até o programa. `×`: dispensa. Com o mouse em cima, esperam. Os botões delas e as antigas ficam no `Win-A`. Desliga no `/config` |
+| Números | Workspaces |
+| Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando |
+| Ilha da rede e do volume | Ícone, barra e números de cada um. Os da rede são o tempo de resposta e o que está baixando (`↓`) e enviando (`↑`) por segundo |
+| Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
+| Volume | Clique: mixer, com o volume de cada programa. Roda do mouse: volume. Botão direito: mudo |
+| `⏻` | Bloquear, suspender, sair da conta, reiniciar ou desligar. O que fecha programas pede de novo |
+| O coelhinho de metal líquido | Passeia pela barra e dorme, também quando o computador está muito ocupado. Vem até o mouse, e com um clique pula de alegria. Precisa de cuidados: um balão mostra do quê. Botão direito, ou `/coelho` no spotlight: abre a [casinha](#coelhinho) |
+| `▴` | Mostra a barra do Windows, com os ícones perto do relógio |
+| Dock | Clique: abre, volta à última janela usada, passa para a próxima ou minimiza. Botão do meio: abre outra. Botão direito: lista as janelas, abre outra, fixa no dock ou fecha |
+
+O dock cobre a lateral toda, na cor da barra e emendado nela por um canto redondo, com metal líquido na borda e em volta do ícone em foco. Os ícones crescem
+sob o mouse e mostram o nome, cada ponto é uma janela aberta, e o ícone pula enquanto o programa abre. Quando esconde sozinha, ela volta
+com o mouse na borda da tela. Embaixo, ela dá lugar à barra do Windows quando o `▴` mostra a barra.
+
+No dock vêm primeiro os programas fixados na barra do Windows, depois os abertos. O que se fixa ou tira pelo botão direito vale só para o
+metal e fica no `metal-dock.json`. No menu, `↑↓` escolhe, `Enter` abre e `Delete` fecha a janela.
+Os ajustes do `/config` ficam no `metal.json`, e a cor, os cantos, o espaço e a opacidade no `appearance.json`. Pelo teclado: `↑↓` escolhe, `←→` muda.
+Os temas são OpenCode, Frosted, Preto, Tokyo Night, Catppuccin, Rosé Pine, Gruvbox, Nord, Rosa, Cereja, Algodão-doce e Claro. Valem só para o metal, e cada um usa a cor escolhida.
+Sobre uma cor clara, as letras e a cor de destaque escurecem sozinhas até dar para ler.
+No Frosted, o spotlight e os painéis são de vidro fosco: borram uma foto da tela tirada ao abrir, então o que se mexe atrás fica parado.
+Na barra e no dock, que não têm nada atrás, o vidro tem só uma luz com a cor escolhida.
+As animações param quando o Windows está configurado para não mostrar animações. Os tempos ficam em `src/look.rs`.
+
+A janela em foco ganha uma borda de metal líquido, e todas ganham cantos redondos. No Windows 10 isso é desenhado por cima
+delas, em janelas pequenas que deixam o clique passar.
+
+Para sair, `/sair` no spotlight. A barra do Windows volta sozinha, também se o programa cair. Se um dia não voltar:
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Metal\metal.exe" --restore
+```
+
+## Jogos e tela cheia
+
+Com um jogo, um vídeo ou um slide em tela cheia, a barra, o dock, a ilha e as notificações somem daquele monitor, e voltam quando ele fecha ou sai da
+frente. No outro monitor tudo continua, e usar o outro não traz nada para cima do jogo.
+
+Enquanto um jogo está na frente, os atalhos do metal também ficam com ele, inclusive o `Alt-Espaço`. Para sair, `Alt-Tab`. Em um navegador ou player
+em tela cheia, os atalhos continuam valendo.
+
+## Painel rápido
+
+- **Internet**: se funciona, por onde (cabo, Wi-Fi ou outra), a velocidade de agora, a qualidade (o tempo de resposta e o que se perdeu no último minuto), o endereço deste PC e o roteador
+- **Wi-Fi**: liga, desliga e lista as três primeiras redes. Um clique em uma salva entra nela. Uma nova abre os ajustes do Windows, que pede a senha
+- **Bluetooth**: liga, desliga e mostra o que está conectado. Para parear, um clique no nome abre os ajustes do Windows
+- O volume, e os interruptores: janelas, notificações, esconder o dock e a barra do Windows
+
+Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
+
+## Coelhinho
+
+Um bichinho para cuidar. Enquanto a casinha está aberta, ele sai da barra e fica nela.
+
+- **Barriga, alegria, energia e limpeza** baixam com o tempo. O feno nunca acaba. A cenoura alimenta mais e alegra, mas se ganha no jogo
+- Depois de comer ele deixa bolinhas no chão, na casinha e na barra. Um clique limpa
+- Com fome ou sujeira total por 3 horas, fica doente até tomar o remédio. Não morre
+- Com cuidado, cresce: filhote, jovem (40) e adulto (150). Um clique no nome muda o nome
+- **Jogar**: pule os metais com espaço, `↑` ou um clique, e pegue as cenouras. Precisa de um pouco de energia e de comida
+- Depois de 10 minutos sem ninguém no computador, ou com o metal fechado, tudo baixa bem devagar e para em 20%, e ele descansa
+
+Pelo teclado: as setas escolhem, `Enter` faz. Desligado no `/config`, o tempo não passa para ele. Como ele está fica em
+`%LOCALAPPDATA%\Metal\pet.json`.
+
+## Janelas
+
+O metal organiza as janelas sozinho. `/janelas` no spotlight desliga e liga de novo; `Alt-Shift-e` só desliga. A escolha fica no
+`metal.json` (`tiles`).
+
+Os atalhos ficam no `keys.txt`, que começa [assim](src/keys.txt), e dá para mudar de dois jeitos, que mexem no mesmo arquivo:
+
+- No `/config`, aba **Atalhos**: clique nas teclas e aperte as novas, ou no `+` para somar outra. Se já são de outra ação, ele pergunta
+- Em um editor: ao salvar já vale. É por aqui que entram ações novas, como abrir outro programa. Os comentários ficam como estão
+
+Se outro programa já usa um deles (o painel da NVIDIA quer o `Alt-R`),
+o metal passa na frente enquanto está aberto.
+
+- Uma janela nova fica com metade da última usada, no lado mais comprido. As outras não se mexem
+- Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
+- Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
+- Janelas de tamanho fixo nascem flutuando, e as que nascem em tela cheia ficam assim
+
+As janelas dos outros workspaces ficam escondidas. Se o metal cair, elas aparecem sozinhas. Se não, `metal.exe --restore`.
+Janelas de programas abertos como administrador não se mexem: o Windows não deixa.
+
+## Privacidade
+
+O metal não coleta dados e não tem telemetria. O que sai do computador:
+
+- Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade
+- O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
+
+Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
+
+## Code signing policy
+
+A assinatura vai ser pedida ao programa gratuito para código aberto, e ainda não vale para as versões publicadas. Quando valer:
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers, reviewers e approvers: [luquintas1](https://github.com/luquintas1)
+- Privacidade: a seção [acima](#privacidade)
+
+Só é assinado o que o [GitHub Actions](.github/workflows/release.yml) compilou a partir deste repositório.
+
+## Compilar
+
+```powershell
+cargo build --release
+```
+
+Precisa do Rust e das Build Tools do Visual Studio, com o SDK do Windows. A primeira vez leva uns 15 minutos, por causa do Rune.
+O instalador sai do [Inno Setup](https://jrsoftware.org/isinfo.php), com os passos do [workflow](.github/workflows/release.yml). O ícone, do `assets/icon.py`.
+
+Quem guarda os ajustes com os dotfiles pode pôr um `metal.json` em `~/dotfiles`, ou na pasta da variável `DOTFILES`: o metal usa essa pasta
+no lugar da `%LOCALAPPDATA%\Metal`. Se houver um `appearance.ps1` nela, ele recebe `-Accent`, `-Radius`, `-Gap` e `-Dim` a cada mudança, para levar o visual a outros programas.
+
+## Código
+
+- `src/tree.rs`: onde fica cada janela, sem saber nada do Windows. `src/tiler.rs`: leva isso para as janelas de verdade
+- `src/keys.rs`: os atalhos, o `keys.txt` e a espera por uma tecla. `src/shortcuts.rs`: a aba deles no `/config`
+- `src/worker.rs`: observa o computador e publica um retrato (`src/hub.rs`) que as janelas leem
+- `src/sys.rs`, `src/taskbar.rs`, `src/wm.rs`: Windows, barra de tarefas e espaço reservado, e o liga e desliga das janelas
+- `src/quality.rs`: mede a qualidade da internet
+- `src/bar.rs`, `src/dock.rs`, `src/spot.rs`: o que aparece. `src/gauge.rs`, `src/gauge.wgsl`, `src/meter.wgsl`, `src/dial.wgsl`: os anéis, as barrinhas e o giroscópio da barra. `src/logo.rs`, `src/logo.wgsl`: a logo. `src/studio.wgsl`: o que ela e o giroscópio usam juntos. `src/look.rs`: cores e letras
+- `src/place.rs`: onde ficam a barra e o dock, e o que sobra para as janelas. `src/tile.rs`: os ícones do dock, todos com o mesmo formato
+- `src/island.rs`: a ilha, em uma janela por cima da barra. `src/live.rs`: o que ela conta, com o volume. `src/media.rs`: o que toca, de qualquer programa que fale com o Windows. `src/timer.rs`: o timer
+- `src/toasts.rs`: as notificações, e como o Windows fica quieto: o Assistente de Foco vai para "Somente alarmes" enquanto o metal está aberto. Quem já usa o Assistente de Foco continua sem ver nenhuma
+- `src/menu.rs`: o menu do botão direito no dock. `src/pins.rs`: o que foi fixado ou tirado por ele
+- `src/yt.rs`: a busca do YouTube, as miniaturas e o mpv
+- `src/sp.rs`: a busca do Spotify. Quem toca é outro programa, o `sp.exe`
+- `src/net.rs`: a internet, o Wi-Fi e o Bluetooth. `src/radios.rs`: o que liga e desliga os dois. `src/quick.rs`: o painel rápido
+- `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
+- `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
+- `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
+- `src/settings.rs`: os ajustes do `/config`, e como são guardados
+- `src/bunny.rs`, `src/bunny.wgsl`: o que o coelhinho faz, e o modelo 3D dele. Só vive no monitor principal, com 1800 pontos ou mais de largura
+- `src/pet.rs`: o que o coelhinho precisa, e o que o tempo e os cuidados mudam. `src/care.rs`: a casinha. `src/hop.rs`: o jogo
+- `src/corners.rs`, `src/frames.rs`: os cantos redondos e a borda da janela em foco
+- `src/metal.rs`: o metal líquido. Só se move por uns segundos, quando algo acontece ou o mouse passa em cima
+- `src/search.rs`, `src/open.rs`, `src/calc.rs`: o que a busca encontra, e a calculadora
+
+Para ver sem abrir janelas, com dados de exemplo:
+
+    cargo run -- --window bar-0 --size 1920x32 --snap barra.png
+    cargo run -- --window bar-0 --scene notebook --size 1920x32 --snap barra-notebook.png
+    cargo run -- --window spot --scene youtube --snap youtube.png
+    cargo run -- --window panel --scene mixer --snap mixer.png
+    cargo run -- --window panel --scene config --snap config.png
+    cargo run -- --window panel --scene dock --snap config-dock.png
+    cargo run -- --window panel --scene fonte --snap config-fonte.png
+    cargo run -- --window panel --scene atalhos --snap config-atalhos.png
+    cargo run -- --window panel --scene rapido --snap rapido.png
+    cargo run -- --window panel --scene rapido-sem --snap rapido-wifi.png
+    cargo run -- --window panel --scene rapido-notebook --snap rapido-notebook.png
+    cargo run -- --window panel --scene coelho --snap casinha.png
+    cargo run -- --window panel --scene coelho-jogo --snap jogo.png
+    cargo run -- --window bar-0 --scene coelho --size 1920x32 --snap barra-coelho.png
+    cargo run -- --window menu --scene janelas --snap menu.png
+    cargo run -- --window island-0 --scene aberta --snap ilha.png
+    cargo run -- --window toasts --scene cheia --snap notificacoes.png
+    cargo run -- --window bunny --snap coelho.png
+
+Para testar as janelas com algumas só dele, sem fechar o metal em uso. Espera 45 segundos sem ninguém no computador, e para se alguém voltar:
+
+    cargo run -- --tiles resultado.txt
+
+Para ver se tudo sai da frente de um jogo, com uma janela que imita um:
+
+    cargo run -- --game resultado.txt
+
+Para ver só o dock por uns segundos, com os seus programas, sem fechar o metal em uso (lado, tamanho, ampliação):
+
+    cargo run -- --dock bottom 48 60
+
+## Licença
+
+[MIT](LICENSE). As licenças do que vai dentro do programa estão no `THIRD-PARTY.txt`, na pasta em que ele é instalado.

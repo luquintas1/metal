@@ -1,0 +1,522 @@
+//! The shortcuts of the windows. They are in `keys.txt`, for who likes files, and `/config` changes
+//! the same file (`shortcuts.rs`): only the keys of a line, everything else in it stays as it is.
+//! Saved by any program, it counts right away.
+use crate::tiler;
+use crate::tree::{Dir, Id, State};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+#[cfg(not(test))]
+use std::sync::{Mutex, OnceLock};
+use std::time::SystemTime;
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+
+// ---- What the keys do ----
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Do {
+    Focus(Dir),
+    Move(Dir),
+    /// The whole workspace, to another monitor
+    Monitor(Dir),
+    Width(f32),
+    Height(f32),
+    Space(usize),
+    Send(usize),
+    Next(i32),
+    Last,
+    Toggle(State),
+    Cycle,
+    Close,
+    Pause,
+    Redraw,
+    Reload,
+    Mode(String),
+    Off,
+    Run(String),
+    /// Goes to a window, wherever it is
+    Reach(Id),
+}
+
+impl Do {
+    fn read(text: &str) -> Option<Do> {
+        let (name, rest) = text.trim().split_once(' ').map_or((text.trim(), ""), |(a, b)| (a, b.trim()));
+        let dir = || Some(match rest { "left" => Dir::Left, "right" => Dir::Right, "up" => Dir::Up, "down" => Dir::Down, _ => return None });
+        let by = || rest.parse::<f32>().ok().filter(|n| n.abs() <= 100.0);
+        let space = || rest.parse::<usize>().ok().filter(|n| (1..=crate::tree::SPACES).contains(n)).map(|n| n - 1);
+        let alone = |d: Do| rest.is_empty().then_some(d);
+        match name {
+            "focus" => dir().map(Do::Focus),
+            "move" => dir().map(Do::Move),
+            "monitor" => dir().map(Do::Monitor),
+            "width" => by().map(Do::Width),
+            "height" => by().map(Do::Height),
+            "space" => space().map(Do::Space),
+            "send" => space().map(Do::Send),
+            "next" => alone(Do::Next(1)),
+            "previous" => alone(Do::Next(-1)),
+            "last" => alone(Do::Last),
+            "max" => alone(Do::Toggle(State::Max)),
+            "full" => alone(Do::Toggle(State::Full)),
+            "float" => alone(Do::Toggle(State::Float)),
+            "min" => alone(Do::Toggle(State::Min)),
+            "cycle" => alone(Do::Cycle),
+            "close" => alone(Do::Close),
+            "pause" => alone(Do::Pause),
+            "redraw" => alone(Do::Redraw),
+            "reload" => alone(Do::Reload),
+            "off" => alone(Do::Off),
+            "mode" => Some(Do::Mode(rest.into())),
+            "run" => (!rest.is_empty()).then(|| Do::Run(rest.into())),
+            _ => None,
+        }
+    }
+
+    /// Whether holding the key does it again and again
+    pub fn repeats(&self) -> bool {
+        matches!(self, Do::Focus(_) | Do::Width(_) | Do::Height(_) | Do::Next(_))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Key {
+    pub name: String,
+    /// Where it counts. Empty: always, but for the time of another mode
+    pub mode: String,
+    pub mods: u32,
+    pub code: u32,
+    pub what: Do,
+}
+
+// ---- Their names ----
+
+const MODS: [(&str, HOT_KEY_MODIFIERS); 4] = [("ctrl", MOD_CONTROL), ("alt", MOD_ALT), ("shift", MOD_SHIFT), ("win", MOD_WIN)];
+/// Beside the letters, the digits, `f1` to `f24` and `num0` to `num9`
+const NAMES: [(&str, VIRTUAL_KEY); 19] = [
+    ("left", VK_LEFT), ("right", VK_RIGHT), ("up", VK_UP), ("down", VK_DOWN), ("enter", VK_RETURN), ("escape", VK_ESCAPE), ("space", VK_SPACE), ("tab", VK_TAB),
+    ("home", VK_HOME), ("end", VK_END), ("pageup", VK_PRIOR), ("pagedown", VK_NEXT), ("delete", VK_DELETE), ("insert", VK_INSERT), ("backspace", VK_BACK),
+    ("comma", VK_OEM_COMMA), ("period", VK_OEM_PERIOD), ("minus", VK_OEM_MINUS), ("equal", VK_OEM_PLUS),
+];
+
+/// "alt+shift+h" as Windows wants it
+pub fn key(text: &str) -> Option<(u32, u32)> {
+    let mut mods = 0;
+    let mut parts: Vec<&str> = text.split('+').collect();
+    let last = parts.pop()?;
+    for p in parts {
+        mods |= MODS.iter().find(|m| m.0 == p)?.1.0;
+    }
+    let number = |start: &str, all: std::ops::RangeInclusive<u16>| last.strip_prefix(start)?.parse::<u16>().ok().filter(|n| all.contains(n));
+    let code = match last.as_bytes() {
+        [c] if c.is_ascii_alphanumeric() => c.to_ascii_uppercase() as u16,
+        _ => NAMES.iter().find(|n| n.0 == last).map(|n| n.1.0).or_else(|| Some(VK_F1.0 + number("f", 1..=24)? - 1)).or_else(|| Some(VK_NUMPAD0.0 + number("num", 0..=9)?))?,
+    };
+    Some((mods, code as u32))
+}
+
+/// The other way. Not every key has a name
+pub fn name(mods: u32, code: u32) -> Option<String> {
+    let at = |first: VIRTUAL_KEY, last: VIRTUAL_KEY| (first.0 as u32..=last.0 as u32).contains(&code).then(|| code - first.0 as u32);
+    let last = match u8::try_from(code) {
+        Ok(c) if c.is_ascii_digit() || c.is_ascii_uppercase() => (c.to_ascii_lowercase() as char).to_string(),
+        _ => NAMES.iter().find(|n| n.1.0 as u32 == code).map(|n| n.0.to_string())
+            .or_else(|| at(VK_F1, VK_F24).map(|n| format!("f{}", n + 1))).or_else(|| at(VK_NUMPAD0, VK_NUMPAD9).map(|n| format!("num{n}")))?,
+    };
+    Some(MODS.iter().filter(|m| mods & m.1.0 != 0).map(|m| m.0).chain([last.as_str()]).collect::<Vec<_>>().join("+"))
+}
+
+// ---- The file ----
+
+/// One that does something. Without keys it only waits for them
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    /// Which one in the file
+    pub at: usize,
+    pub names: Vec<String>,
+    pub mode: String,
+    pub what: Do,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct File {
+    text: String,
+    pub keys: Vec<Key>,
+    pub lines: Vec<Line>,
+    /// The first that makes no sense, counted from 1
+    pub wrong: Option<usize>,
+}
+
+pub fn read(text: &str) -> File {
+    let mut out = File { text: text.into(), ..Default::default() };
+    let mut mode = String::new();
+    for (at, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
+            mode = name.trim().into();
+            continue;
+        }
+        let read = || {
+            let (names, what) = line.split_once('=')?;
+            let what = Do::read(what)?;
+            let one = |name: &str| key(name).map(|(mods, code)| Key { name: name.into(), mode: mode.clone(), mods, code, what: what.clone() });
+            Some((names.split_whitespace().map(one).collect::<Option<Vec<_>>>()?, what))
+        };
+        match read() {
+            Some((keys, what)) => {
+                out.lines.push(Line { at, names: keys.iter().map(|k| k.name.clone()).collect(), mode: mode.clone(), what });
+                out.keys.extend(keys);
+            }
+            None => out.wrong = out.wrong.or(Some(at + 1)),
+        }
+    }
+    out
+}
+
+/// The text with other keys in some of the lines
+fn write(text: &str, changes: &[(usize, Vec<String>)]) -> String {
+    let one = |(at, line): (usize, &str)| {
+        let Some((_, names)) = changes.iter().find(|c| c.0 == at) else { return line.to_string() };
+        let Some(equal) = line.find('=') else { return line.to_string() };
+        let start = &line[..line.len() - line.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}').len()];
+        // Before the keys, and not the space that was after them
+        let start = if start.len() > equal { "" } else { start };
+        let space = if names.is_empty() { "" } else { " " };
+        format!("{start}{}{space}{}", names.join(" "), &line[equal..])
+    };
+    text.split_inclusive('\n').enumerate().map(one).collect()
+}
+
+pub fn path() -> PathBuf {
+    let (dir, old) = (crate::folder(), r"metal\keys.txt");
+    dir.join(if dir.join(old).exists() { old } else { "keys.txt" })
+}
+
+fn read_file(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(include_str!("keys.txt").into()),
+        other => other.map_err(|e| e.to_string()),
+    }
+}
+
+struct Known {
+    /// `None` leaves the disk alone
+    path: Option<PathBuf>,
+    file: Arc<File>,
+    /// When it was saved
+    at: Option<SystemTime>,
+}
+
+#[cfg(not(test))]
+fn with<T>(f: impl FnOnce(&mut Known) -> T) -> T {
+    static NOW: OnceLock<Mutex<Known>> = OnceLock::new();
+    let start = || {
+        let (path, at) = (path(), saved_at(&path()));
+        let text = read_file(&path).unwrap_or_else(|_| include_str!("keys.txt").into());
+        Mutex::new(Known { path: Some(path), file: Arc::new(read(&text)), at })
+    };
+    f(&mut NOW.get_or_init(start).lock().unwrap())
+}
+
+/// Tests run at the same time, and each has its own, in no file
+#[cfg(test)]
+fn with<T>(f: impl FnOnce(&mut Known) -> T) -> T {
+    thread_local!(static NOW: RefCell<Known> = RefCell::new(Known { path: None, file: Arc::new(read(include_str!("keys.txt"))), at: None }));
+    NOW.with(|now| f(&mut now.borrow_mut()))
+}
+
+pub fn now() -> Arc<File> {
+    with(|k| k.file.clone())
+}
+
+/// Goes up with each change
+static VERSION: AtomicU64 = AtomicU64::new(0);
+
+pub fn version() -> u64 {
+    VERSION.load(Ordering::Acquire)
+}
+
+fn saved_at(path: &Path) -> Option<SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
+}
+
+/// They count from now on
+fn changed() {
+    VERSION.fetch_add(1, Ordering::Release);
+    if tiler::on() {
+        tiler::tell(Do::Reload);
+    }
+}
+
+/// Whether another program has saved the file. Cheap: it asks for the date, twice a second
+pub fn look() {
+    let new = with(|k| {
+        let Some(path) = &k.path else { return false };
+        let at = saved_at(path);
+        if at == k.at {
+            return false;
+        }
+        // Some editors empty it before they write
+        let Ok(text) = read_file(path) else { return false };
+        if text.is_empty() {
+            return false;
+        }
+        k.at = at;
+        let new = text != k.file.text;
+        if new {
+            k.file = Arc::new(read(&text));
+        }
+        new
+    });
+    if new {
+        changed();
+    }
+}
+
+/// Other keys for some lines of `old`, which is what was on the screen
+pub fn save(old: &File, changes: &[(usize, Vec<String>)]) -> Result<(), String> {
+    let done = with(|k| {
+        let mut text = write(&old.text, changes);
+        let mut done = true;
+        if let Some(path) = &k.path {
+            let there = read_file(path)?;
+            done = there == old.text;
+            if done {
+                std::fs::write(path, &text).map_err(|e| e.to_string())?;
+            } else {
+                text = there;
+            }
+            k.at = saved_at(path);
+        }
+        k.file = Arc::new(read(&text));
+        Ok::<_, String>(done)
+    });
+    let done = done?;
+    changed();
+    if done { Ok(()) } else { Err("O arquivo mudou enquanto isso. Tente de novo".into()) }
+}
+
+// ---- The keyboard ----
+
+fn down(k: VIRTUAL_KEY) -> bool {
+    unsafe { GetAsyncKeyState(k.0 as i32) as u16 & 0x8000 != 0 }
+}
+
+/// The ones being held
+pub fn mods() -> u32 {
+    [(VK_MENU, MOD_ALT), (VK_SHIFT, MOD_SHIFT), (VK_CONTROL, MOD_CONTROL), (VK_LWIN, MOD_WIN), (VK_RWIN, MOD_WIN)].iter().filter(|(k, _)| down(*k)).fold(0, |all, (_, m)| all | m.0)
+}
+
+/// Means nothing to any program
+const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xe8);
+
+/// Alt alone opens the menu of a window, and Win the one of Windows. When the key that came with
+/// them was held back, they need another one
+pub fn not_alone() {
+    let nothing = |up| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: NOTHING, dwFlags: up, ..Default::default() } } };
+    unsafe { SendInput(&[nothing(KEYBD_EVENT_FLAGS(0)), nothing(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32) };
+}
+
+/// Waits for one combination, which no other program gets, not even the one that has it as its
+/// shortcut. Hears the keyboard only until then, or until this is dropped
+pub struct Catch(u32);
+
+type Tell = Box<dyn FnOnce(u32, u32)>;
+thread_local!(static WAITS: RefCell<(Option<Tell>, u32)> = const { RefCell::new((None, 0)) });
+const ENOUGH: u32 = WM_APP + 1;
+
+impl Catch {
+    pub fn new(tell: impl FnOnce(u32, u32) + Send + 'static) -> Option<Catch> {
+        let (send, ready) = std::sync::mpsc::channel();
+        std::thread::spawn(move || unsafe {
+            WAITS.with(|w| w.borrow_mut().0 = Some(Box::new(tell)));
+            let mut m = MSG::default();
+            let _ = PeekMessageW(&mut m, None, WM_USER, WM_USER, PM_NOREMOVE);
+            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(caught), None, 0);
+            let _ = send.send(hook.is_ok().then(|| GetCurrentThreadId()));
+            let Ok(hook) = hook else { return };
+            while GetMessageW(&mut m, None, 0, 0).as_bool() {
+                match m.message {
+                    // While it is held it would already do what it was given to do
+                    ENOUGH if WAITS.with(|w| w.borrow().1 != 0) => { SetTimer(None, 0, 2000, None); }
+                    ENOUGH | WM_TIMER => break,
+                    _ => {}
+                }
+            }
+            let _ = UnhookWindowsHookEx(hook);
+        });
+        ready.recv().ok().flatten().map(Catch)
+    }
+}
+
+impl Drop for Catch {
+    fn drop(&mut self) {
+        let _ = unsafe { PostThreadMessageW(self.0, ENOUGH, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+fn is_mod(code: u32) -> bool {
+    [VK_SHIFT, VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_LCONTROL, VK_RCONTROL, VK_MENU, VK_LMENU, VK_RMENU, VK_LWIN, VK_RWIN, VK_CAPITAL, NOTHING].iter().any(|k| k.0 as u32 == code)
+}
+
+unsafe extern "system" fn caught(code: i32, what: WPARAM, about: LPARAM) -> LRESULT {
+    let pass = || unsafe { CallNextHookEx(None, code, what, about) };
+    if code != HC_ACTION as i32 {
+        return pass();
+    }
+    let key = unsafe { (*(about.0 as *const KBDLLHOOKSTRUCT)).vkCode };
+    if is_mod(key) {
+        return pass();
+    }
+    let press = matches!(what.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+    let (tell, held) = WAITS.with(|w| {
+        let mut w = w.borrow_mut();
+        let tell = if press { w.0.take() } else { None };
+        if tell.is_some() {
+            w.1 = key;
+        }
+        (tell, w.1)
+    });
+    if held != key {
+        return pass();
+    }
+    if let Some(tell) = tell {
+        let mods = mods();
+        if mods != 0 {
+            not_alone();
+        }
+        tell(mods, key);
+    } else if !press {
+        unsafe { PostQuitMessage(0) };
+    }
+    LRESULT(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How `trial.rs` and the tests want them
+    fn read_keys(text: &str) -> (Vec<Key>, Option<usize>) {
+        let f = read(text);
+        (f.keys, f.wrong)
+    }
+
+    #[test]
+    fn the_keys_make_sense() {
+        let (keys, wrong) = read_keys(include_str!("keys.txt"));
+        assert_eq!(wrong, None);
+        let what = |mode: &str, name: &str| keys.iter().find(|k| k.mode == mode && k.name == name).map(|k| k.what.clone());
+        assert_eq!(what("", "alt+t"), Some(Do::Toggle(State::Max)));
+        assert_eq!(what("", "alt+9"), Some(Do::Space(8)));
+        assert_eq!(what("resize", "enter"), Some(Do::Mode(String::new())));
+        assert_eq!(what("", "alt+enter"), Some(Do::Run("wt".into())));
+        assert_eq!(read(r#"alt+x = run wt -p "Two words""#).keys[0].what, Do::Run("wt -p \"Two words\"".into()));
+        // None twice, and the way out of each mode is there
+        for (i, k) in keys.iter().enumerate() {
+            assert!(!keys[..i].iter().any(|o| (o.mods, o.code, &o.mode) == (k.mods, k.code, &k.mode)), "{}", k.name);
+            if let Do::Mode(m) = &k.what && !m.is_empty() {
+                assert!(keys.iter().any(|k| k.mode == *m && k.what == Do::Mode(String::new())), "{m}");
+            }
+        }
+        assert_eq!(key("alt+shift+h"), Some((MOD_ALT.0 | MOD_SHIFT.0, 'H' as u32)));
+        assert_eq!((key("f24"), key("alt+f")), (Some((0, VK_F24.0 as u32)), Some((MOD_ALT.0, 'F' as u32))));
+        for bad in ["alt+h = focus north", "alt+x", "hyper+x = max", "alt+0 = space 10", "alt+f99 = max", "alt+x = max 3"] {
+            assert_eq!(read_keys(&format!("# ok\n{bad}\nalt+z = max")).1, Some(2), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_name_is_the_same_both_ways() {
+        let all = read(include_str!("keys.txt")).keys;
+        for k in all.iter().map(|k| k.name.as_str()).chain(["ctrl+alt+shift+win+f24", "win+num7", "alt+comma", "alt+equal"]) {
+            let (mods, code) = key(k).unwrap();
+            assert_eq!(name(mods, code).as_deref(), Some(k));
+        }
+        assert_eq!((name(0, VK_VOLUME_UP.0 as u32), key("num10"), key("f0"), key("")), (None, None, None, None));
+    }
+
+    #[test]
+    fn only_the_keys_of_the_line_change() {
+        let text = "\u{feff}# top = x\r\n\r\nalt+t = max   \r\n  alt+h alt+left=focus left\r\n[resize]\r\nenter = mode";
+        let old = read(text);
+        assert_eq!(old.lines.iter().map(|l| l.at).collect::<Vec<_>>(), [2, 3, 5]);
+        let new = write(text, &[(2, vec![]), (3, vec!["alt+x".into(), "alt+left".into()])]);
+        assert_eq!(new, "\u{feff}# top = x\r\n\r\n= max   \r\n  alt+x alt+left =focus left\r\n[resize]\r\nenter = mode");
+        // Without keys it is still there, to be given others
+        let empty = read(&new);
+        assert_eq!((empty.wrong, empty.lines.len(), empty.lines[0].names.len()), (None, 3, 0));
+        assert_eq!(write(&new, &[(2, vec!["alt+t".into()]), (3, vec!["alt+h".into(), "alt+left".into()])]), text.replace("left=", "left ="));
+        assert_eq!(write(text, &[]), text);
+        // In the very first line too
+        assert_eq!(write("\u{feff}alt+t = max", &[(0, vec!["alt+y".into()])]), "\u{feff}alt+y = max");
+        assert_eq!(write("= max", &[(0, vec!["alt+y".into()])]), "alt+y = max");
+    }
+
+    #[test]
+    fn the_file_and_the_panel_change_the_same_thing() {
+        let path = std::env::temp_dir().join(format!("metal-keys-{}.txt", std::process::id()));
+        std::fs::write(&path, "# mine\r\nalt+t = max\r\n").unwrap();
+        with(|k| (k.path, k.at) = (Some(path.clone()), None));
+        look();
+        assert_eq!(now().keys.len(), 1);
+        save(&now(), &[(1, vec!["alt+y".into()])]).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\r\nalt+y = max\r\n");
+        // Another program saves it while the panel is open: nothing of that is lost
+        let old = now();
+        std::fs::write(&path, "alt+z = full\nalt+y = max\n").unwrap();
+        assert!(save(&old, &[(1, vec!["alt+x".into()])]).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "alt+z = full\nalt+y = max\n");
+        assert_eq!(now().keys[0].name, "alt+z");
+        // And half of it is not all of it
+        with(|k| k.at = None);
+        std::fs::write(&path, "").unwrap();
+        look();
+        assert_eq!(now().keys.len(), 2);
+        std::fs::remove_file(&path).unwrap();
+        save(&now(), &[]).unwrap_err();
+    }
+
+    /// Presses keys for real: `cargo test catches -- --ignored`
+    #[test]
+    #[ignore]
+    fn catches_before_the_others() {
+        use std::time::Duration;
+        let press = |keys: &[VIRTUAL_KEY], up: bool| {
+            let one = |k: &VIRTUAL_KEY| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: *k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };
+            unsafe { SendInput(&keys.iter().map(one).collect::<Vec<_>>(), size_of::<INPUT>() as i32) };
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let hotkey = || unsafe {
+            std::thread::sleep(Duration::from_millis(100));
+            let mut m = MSG::default();
+            PeekMessageW(&mut m, None, WM_HOTKEY, WM_HOTKEY, PM_REMOVE).as_bool()
+        };
+        let all = MOD_CONTROL | MOD_ALT | MOD_SHIFT;
+        let held = [VK_CONTROL, VK_SHIFT, VK_MENU];
+        unsafe { RegisterHotKey(None, 1, all, VK_F23.0 as u32).unwrap() };
+        let (send, got) = std::sync::mpsc::channel();
+        let catch = Catch::new(move |mods, code| { let _ = send.send((mods, code)); }).unwrap();
+        press(&held, false);
+        press(&[VK_F23], false);
+        let first = got.recv_timeout(Duration::from_secs(1));
+        // What it was given counts at once, but not for who still holds it
+        drop(catch);
+        press(&[VK_F23], false);
+        let early = hotkey();
+        press(&[VK_F23], true);
+        std::thread::sleep(Duration::from_millis(50));
+        press(&[VK_F23], false);
+        press(&[VK_F23], true);
+        let late = hotkey();
+        press(&held, true);
+        let _ = unsafe { UnregisterHotKey(None, 1) };
+        assert_eq!((first, early, late), (Ok((all.0, VK_F23.0 as u32)), false, true));
+    }
+}

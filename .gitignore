@@ -1,0 +1,4 @@
+target/
+dist/
+# The keys of this computer, when metal lives inside the dotfiles. The default ones are in src/keys.txt
+/keys.txt
