@@ -1,0 +1,173 @@
+# Every pull request is tested, and gets an installer to try.
+# What is in main goes into the next version. When main has a version that was never published, it is
+# published: that is what merging the pull request of `installer/version.ps1` does.
+name: build
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  # A newer push to a pull request makes the older one useless. In main each one runs to its end
+  group: build-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: version
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -n 1)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error file=Cargo.toml::$version is not a version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          # Not to be mistaken by a network that failed: this one ends in an error then
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$version")" ]; then
+            echo "$version is already published" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          [ -s "docs/notas/$version.md" ] || { echo "::error::A new version needs its notes: docs/notas/$version.md"; exit 1; }
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "$version is going to be published" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "$version is published when this gets to main" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+  test:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo test --locked
+
+  build:
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      # So that it does not ask for Visual C++ to be installed
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --release --locked
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\metal.exe dist
+          ./licenses/collect.ps1 -Out dist\THIRD-PARTY.txt
+
+      # Only after SignPath accepts the project, with these variables and the secret set in the repository
+      - id: exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && needs.version.outputs.publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: metal-exe-unsigned
+          path: dist/metal.exe
+      - if: vars.SIGNPATH_ORGANIZATION_ID != '' && needs.version.outputs.publish == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: metal
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: exe
+          github-artifact-id: ${{ steps.exe.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Qp "/DVersion=${{ needs.version.outputs.version }}" installer\metal.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - id: setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != '' && needs.version.outputs.publish == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: metal-setup-unsigned
+          path: dist/metal-*-setup.exe
+      - if: vars.SIGNPATH_ORGANIZATION_ID != '' && needs.version.outputs.publish == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: metal
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: setup
+          github-artifact-id: ${{ steps.setup.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - name: Install, open, close and remove
+        shell: pwsh
+        run: ./installer/try.ps1 -Setup (Get-Item dist\metal-*-setup.exe)
+      - shell: pwsh
+        run: |
+          Get-ChildItem dist\metal-*-setup.exe | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Set-Content dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: metal-setup
+          path: |
+            dist/metal-*-setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  # The one name that the rules of main ask for, whatever the jobs above are called
+  ok:
+    needs: [version, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+
+  publish:
+    needs: [version, test, build]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Two merges, one right after the other, are still one version
+    concurrency:
+      group: publish
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: metal-setup
+          path: dist
+      # Everybody's metal sees it from here on (src/update.rs). It is a draft until the files are there
+      - run: |
+          if [ -n "$(git ls-remote --tags origin "refs/tags/v$VERSION")" ]; then
+            echo "$VERSION was published by the merge before this one"
+            exit 0
+          fi
+          gh release create "v$VERSION" dist/* --target "$GITHUB_SHA" --title "Metal $VERSION" --notes-file "docs/notas/$VERSION.md"
