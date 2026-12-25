@@ -3,7 +3,7 @@
 use crate::keys::{self, Catch, Do, File, Line};
 use crate::look::*;
 use crate::panel::{Panel, button};
-use crate::tree::{Dir, State};
+use crate::tree::{Dir, Layout, State};
 use crate::{settings, sys};
 use rune::{El, Tx, WheelEvent, col, el, row};
 use std::sync::Arc;
@@ -54,6 +54,13 @@ fn says(what: &Do) -> String {
         Do::Height(by) => format!("Altura {by:+}%"),
         Do::Space(n) => format!("Workspace {}", n + 1),
         Do::Send(n) => format!("Levar ao {}", n + 1),
+        Do::Layout(l) => match l {
+            Layout::Fibonacci => "Formato fibonacci",
+            Layout::Main => "Formato principal",
+            Layout::Columns => "Formato colunas",
+            Layout::Rows => "Formato linhas",
+            Layout::Grid => "Formato grade",
+        }.into(),
         Do::Next(1) => "Próximo workspace".into(),
         Do::Next(_) => "Workspace anterior".into(),
         Do::Last => "Último usado".into(),

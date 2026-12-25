@@ -1,9 +1,9 @@
 //! Where each window goes, in Metal's own window manager. Nothing here knows Windows: `tiler.rs`
 //! tells what happens and does what comes out of `places`.
 //!
-//! As in Hyprland, a new window takes half of the one in use, along its longest side, and nothing
-//! else moves. A window keeps its place in the tree for as long as it is open, also in full
-//! screen, minimized or floating: that is why it always comes back to where it was.
+//! The windows of a workspace are in a line, and its layout tells the place of each one, whatever
+//! they are and whoever came first. A window keeps its place in the line for as long as it is open,
+//! also in full screen, minimized or floating: that is why it always comes back to where it was.
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
@@ -86,72 +86,60 @@ impl State {
     }
 }
 
-#[derive(Debug, PartialEq)]
-enum Node {
-    Leaf(Id),
-    /// One over the other, or side by side. The first takes `share` of the room
-    Split { stacked: bool, share: f32, kids: Box<[Node; 2]> },
+/// How the windows of a workspace divide the room. On a monitor that is taller than wide, all but
+/// columns and rows lie on their side
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Layout {
+    /// The first takes half, the second half of what is left, each time in the other direction
+    #[default]
+    Fibonacci,
+    /// The first takes half, and the others share the rest, one over the other
+    Main,
+    Columns,
+    Rows,
+    Grid,
 }
 
-use Node::{Leaf, Split};
+impl Layout {
+    pub const ALL: [(&str, Layout); 5] =
+        [("fibonacci", Layout::Fibonacci), ("main", Layout::Main), ("columns", Layout::Columns), ("rows", Layout::Rows), ("grid", Layout::Grid)];
 
-impl Node {
-    fn ids(&self, out: &mut Vec<Id>) {
-        match self {
-            Leaf(id) => out.push(*id),
-            Split { kids, .. } => kids.iter().for_each(|k| k.ids(out)),
-        }
+    pub fn read(name: &str) -> Option<Layout> {
+        Self::ALL.iter().find(|l| l.0 == name).map(|l| l.1)
+    }
+    pub fn name(self) -> &'static str {
+        Self::ALL.iter().find(|l| l.1 == self).map_or("", |l| l.0)
     }
 
-    fn has(&self, id: Id) -> bool {
+    /// How to divide the room of the windows `from..to` of `all`: one over the other or not, where
+    /// the second part starts, and how many equal parts there are, of which the first takes one
+    fn cut(self, from: usize, to: usize, all: usize, tall: bool) -> (bool, usize, usize) {
+        let even = |stacked| (stacked, from + 1, to - from);
         match self {
-            Leaf(i) => *i == id,
-            Split { kids, .. } => kids.iter().any(|k| k.has(id)),
-        }
-    }
-
-    fn each(&mut self, f: &mut impl FnMut(&mut Id)) {
-        match self {
-            Leaf(id) => f(id),
-            Split { kids, .. } => kids.iter_mut().for_each(|k| k.each(f)),
-        }
-    }
-
-    fn without(self, id: Id) -> Option<Node> {
-        match self {
-            Leaf(i) => (i != id).then_some(Leaf(i)),
-            Split { stacked, share, kids } => {
-                let [a, b] = *kids;
-                match (a.without(id), b.without(id)) {
-                    (Some(a), Some(b)) => Some(Split { stacked, share, kids: Box::new([a, b]) }),
-                    (a, b) => a.or(b),
-                }
+            Layout::Fibonacci => (tall ^ (from % 2 == 1), from + 1, 2),
+            Layout::Main if from == 0 => (tall, 1, 2),
+            Layout::Main => even(!tall),
+            Layout::Columns => even(false),
+            Layout::Rows => even(true),
+            Layout::Grid => {
+                // The last columns take what is left over, so the first windows are the big ones
+                let columns = (1..).find(|c| c * c >= all).unwrap_or(1);
+                let (n, end) = (1..=columns).map(|n| (n, n * all / columns)).find(|c| c.1 > from).unwrap_or((columns, all));
+                if end < to { (tall, end, columns + 1 - n) } else { even(!tall) }
             }
         }
     }
+}
 
-    fn split(&mut self, old: Id, new: Id, stacked: bool) {
-        match self {
-            Leaf(id) if *id == old => *self = Split { stacked, share: 0.5, kids: Box::new([Leaf(old), Leaf(new)]) },
-            Leaf(_) => {}
-            Split { kids, .. } => kids.iter_mut().for_each(|k| k.split(old, new, stacked)),
-        }
-    }
-
-    fn save(&self) -> Value {
-        match self {
-            Leaf(id) => json!(id),
-            Split { stacked, share, kids } => json!([stacked, share, kids[0].save(), kids[1].save()]),
-        }
-    }
-
-    fn load(v: &Value) -> Option<Node> {
-        if let Some(id) = v.as_i64() {
-            return Some(Leaf(id as Id));
-        }
-        let share = (v[1].as_f64()? as f32).clamp(LEAST, 1.0 - LEAST);
-        Some(Split { stacked: v[0].as_bool()?, share, kids: Box::new([Node::load(&v[2])?, Node::load(&v[3])?]) })
-    }
+/// One division of the room: the windows before `at` on one side, and from it on, on the other
+#[derive(Clone, Copy, Debug)]
+struct Cut {
+    from: usize,
+    at: usize,
+    to: usize,
+    stacked: bool,
+    area: Rect,
+    share: f32,
 }
 
 /// The least a window can take of what it divides with another
@@ -159,7 +147,10 @@ const LEAST: f32 = 0.1;
 
 fn divide(area: Rect, stacked: bool, share: f32, gap: i32) -> [Rect; 2] {
     let Rect { x, y, w, h } = area;
-    let all = (if stacked { h } else { w } - gap).max(2);
+    let long = if stacked { h } else { w };
+    // Too small for the gap too: the windows matter more
+    let gap = gap.min(long - 2).max(0);
+    let all = (long - gap).max(2);
     let one = ((all as f32 * share).round() as i32).clamp(1, all - 1);
     if stacked {
         [Rect::new(x, y, w, one), Rect::new(x, y + one + gap, w, all - one)]
@@ -168,13 +159,47 @@ fn divide(area: Rect, stacked: bool, share: f32, gap: i32) -> [Rect; 2] {
     }
 }
 
+/// The windows of a workspace as Metal saved them until 0.1.1, when each could divide any other. The
+/// biggest comes first, so that it stays the biggest
+fn from_tree(v: &Value) -> Option<Vec<Id>> {
+    fn walk(v: &Value, size: f64, out: &mut Vec<(f64, Id)>) -> Option<()> {
+        if let Some(id) = v.as_i64() {
+            out.push((size, id as Id));
+            return Some(());
+        }
+        let share = v[1].as_f64()?;
+        walk(&v[2], size * share, out)?;
+        walk(&v[3], size * (1.0 - share), out)
+    }
+    let mut out = vec![];
+    if !v.is_null() {
+        walk(v, 1.0, &mut out)?;
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    Some(out.into_iter().map(|w| w.1).collect())
+}
+
 #[derive(Debug, Default, PartialEq)]
 struct Space {
-    tree: Option<Node>,
+    /// Its windows in the order of their places, also those that are away. Only the ones born
+    /// floating are not here
+    line: Vec<Id>,
+    layout: Layout,
+    /// What was given another size: for each `Cut::at`, but for one, how much the first part takes
+    shares: Vec<Option<f32>>,
+    /// How many windows there were then. The columns of a grid change with it
+    sized: usize,
     /// All its windows, the last one used first
     order: Vec<Id>,
     /// The monitor it was last on. One that is empty and not shown can go to any
     screen: Option<usize>,
+}
+
+impl Space {
+    fn share(&self, at: usize, windows: usize) -> Option<f32> {
+        let counts = self.layout != Layout::Grid || self.sized == windows;
+        self.shares.get(at - 1).copied().flatten().filter(|_| counts)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -277,35 +302,39 @@ impl World {
         (s.free.less(s.gap), s.gap)
     }
 
-    fn room(&self, node: &Node) -> bool {
-        match node {
-            Leaf(id) => self.wins.get(id).is_some_and(|w| w.state.room()),
-            Split { kids, .. } => kids.iter().any(|k| self.room(k)),
-        }
+    /// The windows that take room, in the order of their places
+    fn placed(&self, space: usize) -> Vec<Id> {
+        self.spaces[space].line.iter().copied().filter(|id| self.wins[id].state.room()).collect()
     }
 
-    fn lay(&self, node: &Node, area: Rect, gap: i32, out: &mut Vec<(Id, Rect)>) {
-        match node {
-            Leaf(id) => out.push((*id, area)),
-            Split { stacked, share, kids } => match [self.room(&kids[0]), self.room(&kids[1])] {
-                [true, true] => divide(area, *stacked, *share, gap).into_iter().zip(kids.iter()).for_each(|(r, k)| self.lay(k, r, gap, out)),
-                [one, two] => {
-                    // The one that is away takes no room, but has where to go back to
-                    if one { self.lay(&kids[0], area, gap, out) }
-                    if two { self.lay(&kids[1], area, gap, out) }
-                }
-            },
+    /// The place of each of `windows` windows, and each time the room was divided to get there: the
+    /// bigger parts first
+    fn lay(&self, space: usize, windows: usize) -> (Vec<Rect>, Vec<Cut>) {
+        let ((area, gap), s) = (self.area(space), &self.spaces[space]);
+        let (mut tiles, mut cuts, mut left) = (vec![], vec![], vec![(0, windows, area)]);
+        while let Some((from, to, r)) = left.pop() {
+            if to - from < 2 {
+                tiles.extend((from < to).then_some(r));
+                continue;
+            }
+            let (stacked, at, parts) = s.layout.cut(from, to, windows, area.h > area.w);
+            let share = s.share(at, windows).unwrap_or_else(|| {
+                let long = if stacked { r.h } else { r.w };
+                (long - (parts as i32 - 1) * gap) as f32 / parts as f32 / (long - gap).max(1) as f32
+            });
+            cuts.push(Cut { from, at, to, stacked, area: r, share });
+            let [one, two] = divide(r, stacked, share, gap);
+            // The first one comes out first, so the tiles are in order
+            left.extend([(at, to, two), (from, at, one)]);
         }
+        (tiles, cuts)
     }
 
     /// The windows of a workspace that have a place of their own, and which
     fn tiles(&self, space: usize) -> Vec<(Id, Rect)> {
-        let (mut out, (area, gap)) = (vec![], self.area(space));
-        if let Some(tree) = &self.spaces[space].tree {
-            self.lay(tree, area, gap, &mut out);
-        }
-        out.retain(|(id, _)| self.wins[id].state.room());
-        out
+        let ids = self.placed(space);
+        let tiles = self.lay(space, ids.len()).0;
+        ids.into_iter().zip(tiles).collect()
     }
 
     pub fn tile(&self, id: Id) -> Option<Rect> {
@@ -331,28 +360,17 @@ impl World {
         out
     }
 
-    /// Puts a window in the tree of its workspace: in half of the last one used there
+    /// Gives a window the last place of its workspace
     fn plant(&mut self, id: Id) {
         let space = self.wins[&id].space;
-        let tiles = self.tiles(space);
-        let beside = self.spaces[space].order.iter().filter(|o| **o != id).find_map(|o| tiles.iter().find(|t| t.0 == *o)).copied();
-        let tree = &mut self.spaces[space].tree;
-        match (tree.as_mut(), beside) {
-            (None, _) => *tree = Some(Leaf(id)),
-            (Some(node), Some((old, r))) => node.split(old, id, r.h > r.w),
-            (Some(node), None) => {
-                // All the others are away
-                let mut all = vec![];
-                node.ids(&mut all);
-                node.split(all[all.len() - 1], id, false);
-            }
-        }
+        self.spaces[space].line.push(id);
     }
 
     fn uproot(&mut self, id: Id) {
         let Some(space) = self.space(id) else { return };
         let s = &mut self.spaces[space];
-        s.tree = s.tree.take().and_then(|t| t.without(id));
+        s.line.retain(|o| *o != id);
+        s.shares.truncate(s.line.len().saturating_sub(1));
         s.order.retain(|o| *o != id);
     }
 
@@ -469,7 +487,7 @@ impl World {
         }
         w.state = state;
         let space = w.space;
-        if state.room() && !self.spaces[space].tree.as_ref().is_some_and(|t| t.has(id)) {
+        if state.room() && !self.spaces[space].line.contains(&id) {
             // It was born floating
             if matches!(state, State::Tiled) {
                 self.plant(id);
@@ -523,13 +541,13 @@ impl World {
         }
     }
 
-    /// Goes to another workspace, in half of the last one used there
+    /// Goes to another workspace, to the last place there
     pub fn send(&mut self, id: Id, space: usize) {
         if space >= SPACES || self.space(id).is_none_or(|s| s == space) {
             return;
         }
         let from = self.screen_of(self.wins[&id].space);
-        let tiled = self.spaces[self.wins[&id].space].tree.as_ref().is_some_and(|t| t.has(id));
+        let tiled = self.spaces[self.wins[&id].space].line.contains(&id);
         self.uproot(id);
         self.wins.get_mut(&id).unwrap().space = space;
         if self.spaces[space].screen.is_none() {
@@ -583,8 +601,9 @@ impl World {
     }
 
     pub fn swap(&mut self, a: Id, b: Id) {
-        if self.space(a) == self.space(b) && let Some(tree) = self.space(a).and_then(|s| self.spaces[s].tree.as_mut()) {
-            tree.each(&mut |id| *id = if *id == a { b } else if *id == b { a } else { *id });
+        let Some(space) = self.space(a).filter(|s| self.space(b) == Some(*s)) else { return };
+        for id in &mut self.spaces[space].line {
+            *id = if *id == a { b } else if *id == b { a } else { *id };
         }
     }
 
@@ -638,36 +657,37 @@ impl World {
         }
     }
 
-    /// `side`: only where it is the first of the two, or the second
+    /// The closest edge in this direction is the one that moves. `side`: only where the window is
+    /// before it, or after
     fn stretch(&mut self, id: Id, stacked: bool, side: Option<bool>, by: f32) {
         let Some(space) = self.space(id) else { return };
-        let (area, gap) = self.area(space);
-        let Some(mut tree) = self.spaces[space].tree.take() else { return };
-        self.stretch_in(&mut tree, area, gap, id, stacked, side, by);
-        self.spaces[space].tree = Some(tree);
+        let (ids, (_, gap)) = (self.placed(space), self.area(space));
+        let Some(n) = ids.iter().position(|o| *o == id) else { return };
+        let mut cuts = self.lay(space, ids.len()).1.into_iter().rev();
+        let Some(c) = cuts.find(|c| (c.from..c.to).contains(&n) && c.stacked == stacked && side.is_none_or(|first| first == (n < c.at))) else { return };
+        let all = (if stacked { c.area.h } else { c.area.w } - gap).max(1) as f32;
+        let s = &mut self.spaces[space];
+        if s.layout == Layout::Grid && s.sized != ids.len() {
+            s.shares.clear();
+        }
+        if s.shares.len() < c.at {
+            s.shares.resize(c.at, None);
+        }
+        s.shares[c.at - 1] = Some((c.share + if n < c.at { by } else { -by } / all).clamp(LEAST, 1.0 - LEAST));
+        s.sized = ids.len();
     }
 
-    /// The closest split is the one that changes
-    #[allow(clippy::too_many_arguments)]
-    fn stretch_in(&self, node: &mut Node, area: Rect, gap: i32, id: Id, stacked: bool, side: Option<bool>, by: f32) -> bool {
-        let Split { stacked: way, share, kids } = node else { return false };
-        let n = if kids[0].has(id) { 0 } else { 1 };
-        let both = self.room(&kids[0]) && self.room(&kids[1]);
-        let inside = if both { divide(area, *way, *share, gap)[n] } else { area };
-        if self.stretch_in(&mut kids[n], inside, gap, id, stacked, side, by) {
-            return true;
-        }
-        if !both || *way != stacked || side.is_some_and(|first| first != (n == 0)) {
-            return false;
-        }
-        let all = (if stacked { area.h } else { area.w } - gap).max(1) as f32;
-        *share = (*share + if n == 0 { by } else { -by } / all).clamp(LEAST, 1.0 - LEAST);
-        true
+    /// Another layout for the workspace in use, and all the sizes as they come in it. So the one it
+    /// already has puts them back
+    pub fn arrange(&mut self, layout: Layout) {
+        let s = &mut self.spaces[self.shown[self.at]];
+        s.layout = layout;
+        s.shares.clear();
     }
 
     /// To go on from here when Metal starts again: the windows are still the same
     pub fn save(&self) -> Value {
-        let spaces: Vec<_> = self.spaces.iter().map(|s| json!({ "tree": s.tree.as_ref().map(Node::save), "order": s.order, "screen": s.screen })).collect();
+        let spaces: Vec<_> = self.spaces.iter().map(|s| json!({ "line": s.line, "layout": s.layout.name(), "shares": s.shares, "sized": s.sized, "order": s.order, "screen": s.screen })).collect();
         let number = |s: State| STATES.iter().position(|x| *x == s);
         let wins: Vec<_> = self.wins.iter().map(|(id, w)| json!([id, w.space, number(w.state), number(w.before), w.rect.x, w.rect.y, w.rect.w, w.rect.h])).collect();
         json!({ "screens": self.screens.len(), "spaces": spaces, "wins": wins, "shown": self.shown, "at": self.at, "last": self.last, "focused": self.focused })
@@ -686,9 +706,15 @@ impl World {
             w.wins.insert(x[0].as_i64()? as Id, Win { space: n(&x[1], SPACES)?, state: STATES[n(&x[2], 5)?], before: STATES[n(&x[3], 5)?], rect });
         }
         for (i, s) in v["spaces"].as_array()?.iter().take(SPACES).enumerate() {
-            let tree = if s["tree"].is_null() { None } else { Some(Node::load(&s["tree"])?) };
+            let line = match s["line"].as_array() {
+                Some(line) => line.iter().map(|o| Some(o.as_i64()? as Id)).collect::<Option<_>>()?,
+                None => from_tree(&s["tree"])?,
+            };
+            let layout = s["layout"].as_str().and_then(Layout::read).unwrap_or_default();
+            let shares = s["shares"].as_array().into_iter().flatten().map(|x| x.as_f64().map(|x| (x as f32).clamp(LEAST, 1.0 - LEAST))).collect();
+            let sized = s["sized"].as_u64().unwrap_or(0) as usize;
             let order: Vec<Id> = s["order"].as_array()?.iter().filter_map(|o| Some(o.as_i64()? as Id)).collect();
-            w.spaces[i] = Space { tree, order, screen: n(&s["screen"], w.screens.len()) };
+            w.spaces[i] = Space { line, layout, shares, sized, order, screen: n(&s["screen"], w.screens.len()) };
         }
         w.shown = v["shown"].as_array()?.iter().map(|s| n(s, SPACES)).collect::<Option<_>>()?;
         (w.at, w.last) = (n(&v["at"], w.screens.len())?, n(&v["last"], SPACES)?);
@@ -700,14 +726,12 @@ impl World {
     fn sound(&self) -> bool {
         let mut seen = 0;
         let spaces = self.spaces.iter().enumerate().all(|(i, s)| {
-            let mut tree = vec![];
-            if let Some(t) = &s.tree { t.ids(&mut tree) }
-            let (count, mut once) = (tree.len(), tree.clone());
+            let (count, mut once) = (s.line.len(), s.line.clone());
             once.sort_unstable();
             once.dedup();
             seen += s.order.len();
             let here = |id: &Id| self.wins.get(id).is_some_and(|w| w.space == i);
-            once.len() == count && tree.iter().all(|id| here(id) && s.order.contains(id)) && s.order.iter().all(here)
+            once.len() == count && s.shares.len() <= count.saturating_sub(1) && s.line.iter().all(|id| here(id) && s.order.contains(id)) && s.order.iter().all(here)
         });
         let mut shown = self.shown.clone();
         shown.sort_unstable();
@@ -740,14 +764,90 @@ mod tests {
         w
     }
 
+    /// Where the windows of the workspace in use are, in the order they came
+    fn seen(w: &World) -> Vec<[i32; 4]> {
+        let mut all = w.tiles(w.current());
+        all.sort_by_key(|t| t.0);
+        all.iter().map(|(_, r)| [r.x, r.y, r.w, r.h]).collect()
+    }
+
+    /// Whoever is in use when the others come, there is one big at the left
     #[test]
-    fn a_new_window_takes_half_of_the_one_in_use() {
+    fn the_shape_is_always_the_same() {
+        let (mut w, mut o) = (world(), world());
+        (1..=4).for_each(|id| open(&mut w, id));
+        for id in 1..=4 {
+            open(&mut o, id);
+            o.focus(1);
+        }
+        assert_eq!(seen(&w), seen(&o));
+        assert_eq!(seen(&w), [[8, 40, 948, 1032], [964, 40, 948, 512], [964, 560, 470, 512], [1442, 560, 470, 512]]);
+        // Any of them can be the big one, and any can go: the shape stays
+        let old = seen(&w);
+        w.focus(4);
+        w.carry(Dir::Left);
+        w.carry(Dir::Left);
+        assert_eq!(w.tile(4), Some(Rect::new(8, 40, 948, 1032)));
+        w.close(4);
+        assert_eq!(seen(&w)[..].iter().map(|r| r[2] * r[3]).max(), Some(948 * 1032));
+        open(&mut w, 5);
+        let mut now = seen(&w);
+        now.sort();
+        assert_eq!(now, old);
+    }
+
+    #[test]
+    fn layouts() {
+        let mut w = world();
+        (1..=5).for_each(|id| open(&mut w, id));
+        w.arrange(Layout::Main);
+        assert_eq!(seen(&w), [[8, 40, 948, 1032], [964, 40, 948, 252], [964, 300, 948, 252], [964, 560, 948, 252], [964, 820, 948, 252]]);
+        w.arrange(Layout::Columns);
+        assert!(seen(&w).iter().all(|r| r[3] == 1032 && (r[2] - 374).abs() <= 1), "{:?}", seen(&w));
+        w.arrange(Layout::Rows);
+        assert!(seen(&w).iter().all(|r| r[2] == 1904 && (r[3] - 200).abs() <= 1), "{:?}", seen(&w));
+        w.arrange(Layout::Grid);
+        assert_eq!(seen(&w).iter().map(|r| r[3]).collect::<Vec<_>>(), [1032, 512, 512, 512, 512]);
+        assert!(seen(&w).iter().all(|r| (r[2] - 629).abs() <= 1), "{:?}", seen(&w));
+        // The same again puts the sizes back
+        let old = seen(&w);
+        w.focus(1);
+        w.grow(false, 10.0);
+        assert_ne!(seen(&w), old);
+        w.arrange(Layout::Grid);
+        assert_eq!(seen(&w), old);
+        // Only this workspace
+        w.go(3);
+        assert_eq!(w.spaces[3].layout, Layout::Fibonacci);
+        w.go(0);
+        let again = World::load(&w.save(), w.screens.clone()).unwrap();
+        assert_eq!(again, w);
+    }
+
+    /// What Metal 0.1.1 saved, with two at the left of the biggest
+    #[test]
+    fn the_old_tree_becomes_a_line() {
+        let mut w = world();
+        (1..=3).for_each(|id| open(&mut w, id));
+        let mut v = w.save();
+        let s = v["spaces"][0].as_object_mut().unwrap();
+        for k in ["line", "layout", "shares", "sized"] { s.remove(k); }
+        s.insert("tree".into(), json!([false, 0.5, [true, 0.5, 1, 2], 3]));
+        let w = World::load(&v, w.screens.clone()).unwrap();
+        assert_eq!(w.spaces[0].line, [3, 1, 2]);
+        assert_eq!(w.tile(3), Some(Rect::new(8, 40, 948, 1032)));
+        v["spaces"][0]["tree"] = json!([false, 0.5, 1]);
+        assert_eq!(World::load(&v, w.screens.clone()), None);
+    }
+
+    #[test]
+    fn a_new_window_takes_the_last_place() {
         let mut w = world();
         open(&mut w, 1);
         assert_eq!(w.tile(1), Some(Rect::new(8, 40, 1904, 1032)));
         open(&mut w, 2);
         assert_eq!((w.tile(1), w.tile(2)), (Some(Rect::new(8, 40, 948, 1032)), Some(Rect::new(964, 40, 948, 1032))));
-        // Taller than wide: the next one goes below, and the first does not move
+        // The next one goes below, and the first does not move
         open(&mut w, 3);
         assert_eq!(w.tile(1), Some(Rect::new(8, 40, 948, 1032)));
         assert_eq!((w.tile(2), w.tile(3)), (Some(Rect::new(964, 40, 948, 512)), Some(Rect::new(964, 560, 948, 512))));
@@ -762,9 +862,11 @@ mod tests {
     #[test]
     fn it_comes_back_to_where_it_was() {
         for state in [State::Max, State::Full, State::Float, State::Min] {
-            for id in 1..=3 {
+            for (id, (_, layout)) in (1..=3).flat_map(|id| Layout::ALL.map(|l| (id, l))) {
                 let mut w = three();
-                w.resized(1, Rect::new(8, 40, 1200, 1032));
+                w.arrange(layout);
+                let r = w.tile(1).unwrap();
+                w.resized(1, Rect { w: r.w + 200, h: r.h + 100, ..r });
                 w.focus(id);
                 let old = w.places();
                 w.toggle(state);
@@ -773,7 +875,7 @@ mod tests {
                 w.focus(1);
                 w.focus(id);
                 if w.state(id) == Some(State::Min) { w.back(id) } else { w.toggle(state) }
-                assert_eq!(w.places(), old, "{state:?} {id}");
+                assert_eq!(w.places(), old, "{state:?} {id} {layout:?}");
                 assert!(w.sound());
             }
         }
@@ -884,7 +986,7 @@ mod tests {
         w.focus(1);
         w.send(1, 4);
         w.focus(1);
-        assert_eq!((w.space(1), w.current(), w.tile(2)), (Some(4), 4, Some(Rect::new(8, 40, 1904, 512))));
+        assert_eq!((w.space(1), w.current(), w.tile(2)), (Some(4), 4, Some(Rect::new(8, 40, 948, 1032))));
         w.carry_space(Dir::Right);
         assert_eq!((w.shown.clone(), w.at, w.tile(1).unwrap().x > 1920), (vec![1, 4], 1, true));
         assert!(w.sound());
@@ -934,7 +1036,7 @@ mod tests {
             let ids = w.ids();
             let any = ids.get(r % ids.len().max(1)).copied().unwrap_or(0);
             let dir = [Dir::Left, Dir::Right, Dir::Up, Dir::Down][r % 4];
-            match seed % 17 {
+            match seed % 18 {
                 0 | 1 if ids.len() < 14 => { open(&mut w, next); next += 1 }
                 2 => w.close(any),
                 3 => w.focus(any),
@@ -950,6 +1052,7 @@ mod tests {
                 13 => w.cycle(),
                 14 => w.set(any, STATES[r % 5]),
                 15 => w.go_back(),
+                16 => w.arrange(Layout::ALL[r % 5].1),
                 _ => {}
             }
             assert!(w.sound(), "step {step}: {w:?}");

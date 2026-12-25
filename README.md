@@ -132,7 +132,18 @@ Os atalhos ficam no `keys.txt`, que começa [assim](src/keys.txt), e dá para mu
 Se outro programa já usa um deles (o painel da NVIDIA quer o `Alt-R`),
 o metal passa na frente enquanto está aberto.
 
-- Uma janela nova fica com metade da última usada, no lado mais comprido. As outras não se mexem
+- Cada workspace tem um formato, e o lugar de cada janela depende só dele, não de qual estava em uso. Uma janela nova fica com o último lugar
+
+  | Atalho | Formato |
+  | --- | --- |
+  | `Win-Alt-1` | **Fibonacci**, o padrão: a primeira ocupa a metade esquerda, e cada uma das outras, metade do que sobra |
+  | `Win-Alt-2` | **Principal**: a primeira ocupa a metade esquerda, e as outras se empilham na direita |
+  | `Win-Alt-3` | **Colunas** iguais |
+  | `Win-Alt-4` | **Linhas** iguais |
+  | `Win-Alt-5` | **Grade** |
+
+- O atalho do formato que já está em uso volta os tamanhos ao normal. Para trocar quem está em cada lugar: `Alt-Shift` e as setas, ou o mouse
+- Quem já tinha um `keys.txt` precisa copiar para ele as linhas `layout` do [novo](src/keys.txt)
 - Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
 - Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
 - Janelas de tamanho fixo, como o cliente do League of Legends, flutuam no tamanho delas, e nenhum atalho muda isso. As que nascem em tela cheia ficam assim

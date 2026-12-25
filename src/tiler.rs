@@ -515,6 +515,7 @@ impl Tiler {
                 w.send(id, n);
                 w.focus(id);
             },
+            Do::Layout(l) => w.arrange(l),
             Do::Next(by) => w.go_next(by),
             Do::Last => w.go_back(),
             Do::Toggle(s) => w.toggle(s),
@@ -1042,7 +1043,7 @@ pub fn start(out: impl Fn(Option<Wm>) + Send + 'static) {
 }
 
 impl Tiler {
-    /// All that is open, in the order it is on the screen: the tree comes out as much like it as can be
+    /// All that is open, in the order it is on the screen: the line starts at the left
     fn take_over(&mut self) {
         let mut all: Vec<(Rect, Id)> = (self.list)(&|_| false).into_iter().map(|id| (inner(id), id)).collect();
         all.sort_by_key(|(r, _)| (r.x, r.y));

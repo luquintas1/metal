@@ -2,7 +2,7 @@
 //! the same file (`shortcuts.rs`): only the keys of a line, everything else in it stays as it is.
 //! Saved by any program, it counts right away.
 use crate::tiler;
-use crate::tree::{Dir, Id, State};
+use crate::tree::{Dir, Id, Layout, State};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,6 +27,7 @@ pub enum Do {
     Height(f32),
     Space(usize),
     Send(usize),
+    Layout(Layout),
     Next(i32),
     Last,
     Toggle(State),
@@ -57,6 +58,7 @@ impl Do {
             "height" => by().map(Do::Height),
             "space" => space().map(Do::Space),
             "send" => space().map(Do::Send),
+            "layout" => Layout::read(rest).map(Do::Layout),
             "next" => alone(Do::Next(1)),
             "previous" => alone(Do::Next(-1)),
             "last" => alone(Do::Last),
@@ -415,6 +417,7 @@ mod tests {
         let what = |mode: &str, name: &str| keys.iter().find(|k| k.mode == mode && k.name == name).map(|k| k.what.clone());
         assert_eq!(what("", "alt+t"), Some(Do::Toggle(State::Max)));
         assert_eq!(what("", "alt+9"), Some(Do::Space(8)));
+        assert_eq!(what("", "alt+win+2"), Some(Do::Layout(Layout::Main)));
         assert_eq!(what("resize", "enter"), Some(Do::Mode(String::new())));
         assert_eq!(what("", "alt+enter"), Some(Do::Run("wt".into())));
         assert_eq!(read(r#"alt+x = run wt -p "Two words""#).keys[0].what, Do::Run("wt -p \"Two words\"".into()));
@@ -427,7 +430,7 @@ mod tests {
         }
         assert_eq!(key("alt+shift+h"), Some((MOD_ALT.0 | MOD_SHIFT.0, 'H' as u32)));
         assert_eq!((key("f24"), key("alt+f")), (Some((0, VK_F24.0 as u32)), Some((MOD_ALT.0, 'F' as u32))));
-        for bad in ["alt+h = focus north", "alt+x", "hyper+x = max", "alt+0 = space 10", "alt+f99 = max", "alt+x = max 3"] {
+        for bad in ["alt+h = focus north", "alt+x", "hyper+x = max", "alt+0 = space 10", "alt+x = layout", "alt+x = layout spiral", "alt+f99 = max", "alt+x = max 3"] {
             assert_eq!(read_keys(&format!("# ok\n{bad}\nalt+z = max")).1, Some(2), "{bad}");
         }
     }

@@ -6,6 +6,7 @@
 #   focus, move, monitor  left right up down   foco, janela e workspace inteiro
 #   width, height         porcentagem da tela
 #   space, send           número do workspace: ir, ou levar a janela junto
+#   layout                fibonacci main columns rows grid: o formato do workspace
 #   next, previous, last  outros workspaces
 #   max, full, float, min liga e desliga
 #   cycle                 entre as flutuantes e as outras
@@ -58,6 +59,12 @@ alt+shift+6 = send 6
 alt+shift+7 = send 7
 alt+shift+8 = send 8
 alt+shift+9 = send 9
+alt+win+1 = layout fibonacci
+alt+win+2 = layout main
+alt+win+3 = layout columns
+alt+win+4 = layout rows
+alt+win+5 = layout grid
+
 alt+shift+a = monitor left
 alt+shift+f = monitor right
 alt+shift+d = monitor up
