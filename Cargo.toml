@@ -1,6 +1,6 @@
 [package]
 name = "metal"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Desktop shell for Windows: top bar, dock and spotlight, drawn with Rune"
 license = "MIT"

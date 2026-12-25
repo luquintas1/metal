@@ -72,9 +72,9 @@ const SHARED: [usize; 4] = [0, GENERAL, GENERAL + 1, GENERAL + 2];
 /// The first row of each page. The arrows go from one page to the other by themselves
 pub const FONT: usize = 3;
 pub const GENERAL: usize = 5;
-pub const DOCK: usize = 13;
-pub const KEYS: usize = 18;
-pub const SPOTIFY: usize = 19;
+pub const DOCK: usize = 14;
+pub const KEYS: usize = 19;
+pub const SPOTIFY: usize = 20;
 const PAGES: [(&str, usize); 6] = [("Cores", 0), ("Letra", FONT), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
 /// The last page is only for who has the player
 fn pages() -> &'static [(&'static str, usize)] {
@@ -83,7 +83,7 @@ fn pages() -> &'static [(&'static str, usize)] {
 fn sets() -> usize {
     if sp::there() { SETS.len() } else { SPOTIFY }
 }
-static SETS: [Set; 20] = [
+static SETS: [Set; 21] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
@@ -97,6 +97,7 @@ static SETS: [Set; 20] = [
     Set::Switch("Números do computador", |s| &mut s.numbers),
     Set::Switch("Ilha", |s| &mut s.island),
     Set::Switch("Notificações", |s| &mut s.toasts),
+    Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
     Set::Choice("Posição", &settings::SIDES, |s| &mut s.dock.side),
     Set::Number("Tamanho dos ícones", "px", settings::SIZE, 2, |s| &mut s.dock.size),
     Set::Number("Ampliação sob o mouse", "%", settings::ZOOM, 10, |s| &mut s.dock.zoom),
@@ -877,8 +878,8 @@ pub mod tests {
         assert_eq!(press(&mut rt, "choice-Embaixo", 0.5).side, 0);
         assert_eq!(press(&mut rt, "slider-Tamanho dos ícones", 0.5).size, 52);
         assert_eq!(press(&mut rt, "slider-Ampliação sob o mouse", 0.001).zoom, 0);
-        assert!(press(&mut rt, "set-16", 0.5).hide);
-        assert!(!press(&mut rt, "set-17", 0.5).trash);
+        assert!(press(&mut rt, "set-17", 0.5).hide);
+        assert!(!press(&mut rt, "set-18", 0.5).trash);
         press(&mut rt, "tab-Cores", 0.5);
         assert!(at(&rt, "color-Azul").is_some());
     }

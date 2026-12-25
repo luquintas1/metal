@@ -9,7 +9,7 @@ Tudo volta ao que era quando ele fecha: digite /sair na busca. Se ele cair, volt
 
 O que sai pela rede:
 
-- Um ping para 1.1.1.1 a cada 5 segundos, que mede a qualidade da internet
+- Um ping para 1.1.1.1 a cada 5 segundos, que mede a qualidade da internet. Dá para desligar no /config, em Geral
 - O que você busca com /yt vai para o YouTube, só quando você usa
 
 O metal não coleta dados e não tem telemetria. Os ajustes ficam neste computador, em %LOCALAPPDATA%\Metal.

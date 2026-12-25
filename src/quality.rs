@@ -1,6 +1,6 @@
 //! How good the internet is: every few seconds it asks a server that is close to everyone (1.1.1.1, the
 //! same as `ping`) for an answer. What counts is how long that takes, how much this varies, and
-//! how many never come back.
+//! how many never come back. Turned off in the settings, it asks nothing.
 use crate::net::{Level, Net};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -89,6 +89,11 @@ pub fn now() -> Option<Quality> {
     *NOW.lock().unwrap()
 }
 
+/// Whether anything goes out
+fn asks(level: Level, allowed: bool) -> bool {
+    allowed && level == Level::Internet
+}
+
 /// For as long as the program runs. In a thread of its own: an answer may never come
 pub fn run(net: fn() -> Net, dirty: Sender<()>) {
     std::thread::spawn(move || {
@@ -97,10 +102,11 @@ pub fn run(net: fn() -> Net, dirty: Sender<()>) {
             let x = net();
             let here = format!("{} {} {}", x.name, x.ip, x.router);
             // Another network is another story. Without internet there is nobody to ask
-            if here != through || x.level != Level::Internet {
+            let ask_now = asks(x.level, crate::settings::now().ping);
+            if here != through || !ask_now {
                 (all, through, ever) = (VecDeque::new(), here, false);
             }
-            if x.level == Level::Internet {
+            if ask_now {
                 let answer = ask();
                 ever |= answer.is_some();
                 all.push_back(answer);
@@ -143,6 +149,14 @@ mod tests {
         assert_eq!((of(&steady).unwrap(), of(&one).unwrap().wait), (Quality { wait: 20, shake: 0, lost: 0 }, 20));
         one[5] = None;
         assert_eq!(of(&one).unwrap().lost, 8);
+    }
+
+    #[test]
+    fn it_only_asks_when_allowed() {
+        assert!(asks(Level::Internet, true));
+        assert!(!asks(Level::Internet, false) && !asks(Level::Local, true) && !asks(Level::Off, true));
+        // With nothing asked there is nothing to say, even where answers came before
+        assert_eq!(judge(&VecDeque::new(), true), None);
     }
 
     #[test]

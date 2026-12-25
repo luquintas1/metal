@@ -5,6 +5,12 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 
 ![A barra, a configuração, a casinha do coelhinho e o painel rápido](docs/metal.png)
 
+> **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
+> notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
+> taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
+> pings 1.1.1.1 every 5 seconds, which can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
+> To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
+
 ## Instalar
 
 Baixe o `metal-...-setup.exe` da [última versão](https://github.com/luquintas1/metal/releases/latest) e abra. Precisa do Windows 10 (2004) ou 11, de 64 bits.
@@ -14,7 +20,7 @@ Não pede administrador: instala só para você.
 Para conferir o arquivo antes, compare com o `SHA256SUMS.txt` da mesma página:
 
 ```powershell
-Get-FileHash metal-0.1.0-setup.exe
+Get-FileHash metal-0.1.1-setup.exe
 ```
 
 Enquanto está aberto, o metal esconde a barra de tarefas, organiza as janelas, usa atalhos com `Alt` e mostra as notificações no lugar do Windows.
@@ -36,7 +42,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
-| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Geral**: cantos, espaço entre janelas, opacidade das janelas sem foco, e o que o metal mostra. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Geral**: cantos, espaço entre janelas, opacidade das janelas sem foco, o que o metal mostra, e se ele mede a internet. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
@@ -46,7 +52,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | Números | Workspaces |
 | Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando |
 | Ilha da rede e do volume | Ícone, barra e números de cada um. Os da rede são o tempo de resposta e o que está baixando (`↓`) e enviando (`↑`) por segundo |
-| Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
+| Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, ou com a medição desligada no `/config`, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
 | Volume | Clique: mixer, com o volume de cada programa. Roda do mouse: volume. Botão direito: mudo |
 | `⏻` | Bloquear, suspender, sair da conta, reiniciar ou desligar. O que fecha programas pede de novo |
 | O coelhinho de metal líquido | Passeia pela barra e dorme, também quando o computador está muito ocupado. Vem até o mouse, e com um clique pula de alegria. Precisa de cuidados: um balão mostra do quê. Botão direito, ou `/coelho` no spotlight: abre a [casinha](#coelhinho) |
@@ -132,7 +138,7 @@ Janelas de programas abertos como administrador não se mexem: o Windows não de
 
 O metal não coleta dados e não tem telemetria. O que sai do computador:
 
-- Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade
+- Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
