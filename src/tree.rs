@@ -480,6 +480,15 @@ impl World {
         }
     }
 
+    /// It turned out to have a size of its own: `size`, or else the one it opened with
+    pub fn loosen(&mut self, id: Id, size: Option<Rect>) {
+        let Some(space) = self.space(id) else { return };
+        let (area, _) = self.area(space);
+        let w = self.wins.get_mut(&id).unwrap();
+        w.rect = size.unwrap_or(w.rect).centered(&area);
+        self.set(id, State::Float);
+    }
+
     /// Back to what it was before
     pub fn back(&mut self, id: Id) {
         let Some(w) = self.wins.get(&id) else { return };

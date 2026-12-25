@@ -47,6 +47,10 @@ fn open_as(style: WINDOW_STYLE, r: Rect) -> Id {
 }
 
 pub fn idle() -> u32 {
+    // A game that is loading, or a film
+    if sys::full_screen(sys::foreground()).is_some() {
+        return 0;
+    }
     let mut i = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     let _ = unsafe { GetLastInputInfo(&mut i) };
     unsafe { windows::Win32::System::SystemInformation::GetTickCount() }.wrapping_sub(i.dwTime) / 1000
@@ -196,6 +200,34 @@ pub fn run(out: &str, now: bool) {
     log.see("um que abre pequeno e toma a tela logo depois fica nela", whole(game));
     close(game);
     log.see("e as outras voltam", home);
+    // Like the client of League of Legends: with edges only for a moment, and it only draws one size
+    let client = open_as(WS_OVERLAPPEDWINDOW, Rect::new(295, 196, 1280, 720));
+    std::thread::sleep(Duration::from_millis(120));
+    unsafe {
+        SetWindowLongPtrW(win(client), GWL_STYLE, (WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX).0 as isize);
+        let _ = SetWindowPos(win(client), None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+    let own_size = || (outer(client).w, outer(client).h) == (1280, 720) && !zoomed(client) && home();
+    log.see("um cliente de jogo, de tamanho fixo, fica com o tamanho dele e solto", own_size);
+    tell(Do::Reach(client));
+    for state in [State::Max, State::Full, State::Float] {
+        tell(Do::Toggle(state));
+    }
+    tell(Do::Width(10.0));
+    log.see("e nenhum atalho muda isso", own_size);
+    tell(Do::Reach(a));
+    log.see("sem o foco, não deixa ver através dele", || front(a)() && own_size() && unsafe { GetWindowLongPtrW(win(client), GWL_EXSTYLE) } as u32 & WS_EX_LAYERED.0 == 0);
+    close(client);
+    log.see("e fecha", home);
+    let client = open_one();
+    std::thread::sleep(Duration::from_millis(120));
+    unsafe {
+        SetWindowLongPtrW(win(client), GWL_STYLE, (WS_POPUP | WS_VISIBLE | WS_MINIMIZEBOX).0 as isize);
+        let _ = SetWindowPos(win(client), None, 200, 200, 1024, 576, SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+    log.see("outro, que só escolhe o tamanho depois, fica com ele", || (outer(client).w, outer(client).h) == (1024, 576) && home());
+    close(client);
+    log.see("e fecha também", home);
 
     let show = |id: Id, how| { let _ = unsafe { ShowWindowAsync(win(id), how) }; };
     show(b, SW_MINIMIZE);

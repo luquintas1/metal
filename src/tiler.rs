@@ -302,6 +302,16 @@ fn rule(id: Id) -> Option<State> {
     Some(if style & WS_THICKFRAME.0 == 0 || name == "sndvol.exe" { State::Float } else { State::Tiled })
 }
 
+/// Neither its edges nor a button change its size: it only draws the one it has, and with another it
+/// is cut or has rubbish around it
+fn fixed(id: Id) -> bool {
+    let style = unsafe { GetWindowLongPtrW(win(id), GWL_STYLE) } as u32;
+    style & (WS_THICKFRAME.0 | WS_MAXIMIZEBOX.0) == 0
+}
+
+/// A browser also takes its edges off for a moment, on its way out of full screen
+const BARE: Duration = Duration::from_millis(300);
+
 // ---- The thread ----
 
 /// Zero when Metal is not the window manager
@@ -383,6 +393,12 @@ struct Tiler {
     alpha: HashMap<Id, u8>,
     /// The ones that can be seen through because of us
     veiled: HashSet<Id>,
+    /// The ones with a place that turned out to be `fixed`, and since when
+    bare: HashMap<Id, Instant>,
+    /// Where each one opened, with the edges that can't be seen: without them this is its size
+    first: HashMap<Id, Rect>,
+    /// The same of where we put it
+    laid: HashMap<Id, Rect>,
     /// A game has the screen, and all the keys
     game: bool,
     views: Views,
@@ -421,7 +437,7 @@ impl Tiler {
         // What was in other workspaces is still cloaked
         let hidden = world.ids().into_iter().filter(|id| !world.is_shown(*id)).collect();
         Tiler {
-            world, hidden, out, names, seen: HashMap::new(), back: HashMap::new(), alone: HashSet::new(), alpha: HashMap::new(), veiled: HashSet::new(), game: false, views: Views::default(),
+            world, hidden, out, names, seen: HashMap::new(), back: HashMap::new(), alone: HashSet::new(), alpha: HashMap::new(), veiled: HashSet::new(), bare: HashMap::new(), first: HashMap::new(), laid: HashMap::new(), game: false, views: Views::default(),
             front: 0, emptied: None, dragging: None, keys: vec![], problem: None, mode: String::new(), paused: false, due: None, saved: Default::default(),
             screens, list: sys::windows, rule, file: file(),
         }
@@ -485,8 +501,10 @@ impl Tiler {
         // From how things are, not from how they were
         self.look();
         let (screen, old) = (self.world.here(), self.world.focused);
+        let rigid = old.is_some_and(fixed);
         let w = &mut self.world;
         match what {
+            Do::Width(_) | Do::Height(_) | Do::Toggle(State::Tiled | State::Float | State::Max | State::Full) if rigid => {}
             Do::Focus(d) => w.look(d),
             Do::Move(d) => w.carry(d),
             Do::Monitor(d) => w.carry_space(d),
@@ -607,6 +625,20 @@ impl Tiler {
             }
         }
 
+        // The client of League of Legends opens like any other window, and only then takes its edges off
+        for id in self.world.ids() {
+            let placed = matches!(self.world.state(id), Some(State::Tiled | State::Max)) && self.world.is_shown(id);
+            if !placed || !fixed(id) || iconic(id) || self.is_full(id) {
+                self.bare.remove(&id);
+            } else if self.bare.entry(id).or_insert_with(Instant::now).elapsed() >= BARE {
+                self.bare.remove(&id);
+                // If it is not where we put it, it has chosen a size since then
+                let ours = zoomed(id) || self.laid.get(&id).is_none_or(|l| near(&outer(id), l));
+                let size = if ours { self.first.get(&id).copied() } else { Some(outer(id)) };
+                self.world.loosen(id, size);
+            }
+        }
+
         let front = sys::foreground();
         let changed = front != self.front;
         // The desktop is more than one window, and they pass the focus to each other. Only a click
@@ -633,6 +665,9 @@ impl Tiler {
 
     /// A new window, in the workspace in use or in another
     fn adopt(&mut self, id: Id, state: State, space: Option<usize>) {
+        if !iconic(id) && !zoomed(id) {
+            self.first.insert(id, outer(id));
+        }
         let mut r = inner(id);
         let screen = space.and_then(|_| self.world.screen_at(r.middle())).unwrap_or(self.world.here());
         let free = self.world.screens[screen].free;
@@ -648,6 +683,9 @@ impl Tiler {
         self.hidden.remove(&id);
         self.alpha.remove(&id);
         self.veiled.remove(&id);
+        self.bare.remove(&id);
+        self.first.remove(&id);
+        self.laid.remove(&id);
     }
 
     fn is_full(&self, id: Id) -> bool {
@@ -721,7 +759,7 @@ impl Tiler {
         self.due = None;
         let later = |due: &mut Option<Instant>, at: Instant| *due = Some(due.map_or(at, |d| d.min(at)));
         for (id, place) in places {
-            if self.dragging == Some(id) {
+            if self.dragging == Some(id) || self.bare.contains_key(&id) {
                 continue;
             }
             let fresh = Seen { wanted: place, asked: None, tries: 0, done: false, stubborn: false, full: false };
@@ -729,6 +767,7 @@ impl Tiler {
             let waiting = s.asked.is_some_and(|t| now - t < GRACE);
             if self.matches(id, &place) {
                 (s.done, s.stubborn) = (true, false);
+                self.laid.insert(id, outer(id));
             } else if s.stubborn {
             } else if waiting {
                 later(&mut self.due, s.asked.unwrap() + GRACE);
@@ -749,6 +788,9 @@ impl Tiler {
         self.dim();
         if self.saved.1.is_some() {
             later(&mut self.due, now + Duration::from_secs(1));
+        }
+        if !self.bare.is_empty() {
+            later(&mut self.due, now + BARE);
         }
     }
 
@@ -814,10 +856,11 @@ impl Tiler {
         let low = (settings::now().dim.min(100) * 255 / 100) as u8;
         for id in self.world.ids() {
             if self.world.is_shown(id) {
-                let full = self.world.state(id) == Some(State::Full);
-                let alpha = if full || Some(id) == self.world.focused { 255 } else { low };
+                let tiled = self.world.state(id) == Some(State::Tiled);
+                // Behind the others there would be another window, and not the desktop, to be seen
+                let alpha = if !tiled || Some(id) == self.world.focused { 255 } else { low };
                 // Not even at 100%: with this Windows has to draw a game twice
-                if full && self.veiled.remove(&id) {
+                if !tiled && self.veiled.remove(&id) {
                     unveil(id);
                     self.alpha.insert(id, 255);
                 }

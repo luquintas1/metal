@@ -169,10 +169,16 @@ pub fn foreground() -> isize {
     unsafe { GetForegroundWindow().0 as isize }
 }
 
+/// What belongs to Windows itself, and comes and goes over the programs: the desktop, the taskbar, the
+/// start menu and Alt+Tab. Some of it covers the whole screen
+fn shell(class: &str) -> bool {
+    matches!(class, "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame" | "ForegroundStaging" | "Windows.UI.Core.CoreWindow")
+}
+
 /// The corner of the monitor that a window in full screen covers whole
 pub fn full_screen(hwnd: isize) -> Option<(i32, i32)> {
     let hwnd = HWND(hwnd as _);
-    if hwnd.is_invalid() || matches!(class(hwnd).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "XamlExplorerHostIslandWindow" | "MultitaskingViewFrame") {
+    if hwnd.is_invalid() || shell(&class(hwnd)) {
         return None;
     }
     unsafe {
@@ -195,7 +201,7 @@ fn stands(hwnd: isize) -> Option<((i32, i32), bool)> {
     unsafe {
         GetWindowThreadProcessId(h, Some(&mut pid));
         let _ = DwmGetWindowAttribute(h, DWMWA_CLOAKED, &mut cloaked as *mut _ as _, 4);
-        if pid == 0 || pid == std::process::id() || cloaked != 0 || IsIconic(h).as_bool() || matches!(class(h).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+        if pid == 0 || pid == std::process::id() || cloaked != 0 || IsIconic(h).as_bool() || shell(&class(h)) {
             return None;
         }
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
@@ -362,6 +368,11 @@ mod tests {
         // Something of the same monitor came over it
         assert!(of(&[(one, false), (one, true)]).is_empty());
         assert_eq!(of(&[(two, true), (one, true)]), [two, one]);
+    }
+
+    #[test]
+    fn the_start_menu_is_not_full_screen() {
+        assert!(shell("Windows.UI.Core.CoreWindow") && shell("MultitaskingViewFrame") && !shell("ApplicationFrameWindow") && !shell("RiotWindowClass"));
     }
 
     #[test]

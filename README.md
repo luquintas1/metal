@@ -122,7 +122,8 @@ o metal passa na frente enquanto está aberto.
 - Uma janela nova fica com metade da última usada, no lado mais comprido. As outras não se mexem
 - Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
 - Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
-- Janelas de tamanho fixo nascem flutuando, e as que nascem em tela cheia ficam assim
+- Janelas de tamanho fixo, como o cliente do League of Legends, flutuam no tamanho delas, e nenhum atalho muda isso. As que nascem em tela cheia ficam assim
+- Só as que estão lado a lado ficam transparentes sem o foco. Com outra janela atrás, as letras se misturariam
 
 As janelas dos outros workspaces ficam escondidas. Se o metal cair, elas aparecem sozinhas. Se não, `metal.exe --restore`.
 Janelas de programas abertos como administrador não se mexem: o Windows não deixa.
