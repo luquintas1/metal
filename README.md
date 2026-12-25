@@ -8,7 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub every 3 hours whether there is a new version. Both can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -28,9 +28,9 @@ Tudo volta quando ele fecha: `Alt-Espaço` e `/sair`. A busca, a organização d
 
 ### Atualizar
 
-Quando sai uma versão nova, a barra mostra `↑` e o número dela. Um clique leva ao `/config`, **Geral**, onde ficam o botão **Atualizar** e o que mudou.
-O metal baixa o instalador da release, confere o SHA-256 que o GitHub informa, fecha, instala e volta sozinho. Nada é instalado sem o clique.
-Para ele não procurar: **Procurar atualizações**, no mesmo lugar. A 0.1.1 e as anteriores ainda não têm isso: instale a nova por cima.
+O metal se atualiza sozinho, sem perguntar: ao abrir, ele olha se há versão nova, baixa o instalador da release, confere o SHA-256 que o GitHub informa, instala e
+já abre a nova. Se ela sair com o metal aberto, ele só baixa, e instala na próxima vez que abrir. A barra mostra `↑` e o número dela: um clique atualiza na hora.
+O que mudou em cada uma está no `/config`, **Geral**. Para ficar na versão que você tem: desligue **Atualizar sozinho**, no mesmo lugar. A 0.1.1 e as anteriores ainda não têm isso: instale a nova por cima.
 
 Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes ficam em `%LOCALAPPDATA%\Metal`; apague a pasta se não quiser guardar.
 
@@ -146,7 +146,7 @@ Janelas de programas abertos como administrador não se mexem: o Windows não de
 O metal não coleta dados e não tem telemetria. O que sai do computador:
 
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
-- Uma pergunta à API do GitHub a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Para desligar: `/config`, **Geral**, **Procurar atualizações**
+- Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
@@ -196,7 +196,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
 - `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
-- `src/update.rs`: pergunta ao GitHub se há versão nova, baixa, confere e chama o instalador
+- `src/update.rs`: pergunta ao GitHub se há versão nova, baixa, confere e chama o instalador ao abrir
 - `src/settings.rs`: os ajustes do `/config`, e como são guardados
 - `src/bunny.rs`, `src/bunny.wgsl`: o que o coelhinho faz, e o modelo 3D dele. Só vive no monitor principal, com 1800 pontos ou mais de largura
 - `src/pet.rs`: o que o coelhinho precisa, e o que o tempo e os cuidados mudam. `src/care.rs`: a casinha. `src/hop.rs`: o jogo

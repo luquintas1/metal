@@ -218,6 +218,10 @@ fn main() {
     if live && !is_first() {
         return;
     }
+    // Before the taskbar goes away: a new version opens in place of this one
+    if live && update::opening() {
+        return;
+    }
     if live {
         let original = taskbar::original();
         ORIGINAL.store(original, Ordering::Relaxed);

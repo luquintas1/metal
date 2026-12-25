@@ -104,7 +104,7 @@ static SETS: [Set; 24] = [
     Set::Switch("Ilha", |s| &mut s.island),
     Set::Switch("Notificações", |s| &mut s.toasts),
     Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
-    Set::Switch("Procurar atualizações", |s| &mut s.updates),
+    Set::Switch("Atualizar sozinho", |s| &mut s.updates),
     Set::Update,
     Set::Choice("Posição", &settings::SIDES, |s| &mut s.dock.side),
     Set::Number("Tamanho dos ícones", "px", settings::SIZE, 2, |s| &mut s.dock.size),
@@ -191,7 +191,7 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
     me.open();
 }
 
-/// From the bar, to where the new version is installed
+/// From the bar, to where it tells why the new version is not here
 pub fn show_update(s: &mut Panel, tx: &mut Tx) {
     toggle(s, tx, Kind::Settings);
     s.picked = UPDATE;
@@ -618,7 +618,7 @@ fn version(on: bool) -> El {
         State::Unknown => (String::new(), Some("Procurar")),
         State::Looking => ("procurando...".into(), None),
         State::Current => ("é a mais nova".into(), Some("Procurar")),
-        State::Ready(r) => (format!("saiu a {}", r.version), Some("Atualizar")),
+        State::Ready(r) => (format!("saiu a {}", r.version), Some("Atualizar agora")),
         State::Bringing(r) => (format!("baixando a {}...", r.version), None),
         State::Installing(r) => (format!("instalando a {}...", r.version), None),
         State::Failed(..) => (String::new(), Some("Tentar de novo")),
@@ -643,6 +643,7 @@ fn version(on: bool) -> El {
     }
     let why = match state {
         State::Failed(why, _) => why,
+        _ if settings::now().updates => "Entra sozinha na próxima vez que o metal abrir",
         _ => "O metal fecha e volta sozinho em alguns segundos",
     };
     out.child(first).child(t(why, SMALL, muted()).w_full().max_lines(2)).child(row().gap(8.0).children(go).children(page))

@@ -30,7 +30,7 @@ pub struct Settings {
     pub toasts: bool, // The notifications are shown by Metal, and not by Windows
     pub tiles: bool, // Metal puts each window in its place
     pub ping: bool, // How good the internet is gets measured, which sends something out
-    pub updates: bool, // GitHub is asked whether there is a new version
+    pub updates: bool, // Metal asks GitHub for new versions, and installs them when it opens
     pub dock: Dock,
 }
 

@@ -25,7 +25,7 @@ Mostra o que já entrou desde a última versão, e o que está aberto. Não muda
 Ele cria o branch `versao/X.Y.Z` a partir da `main` do GitHub, com o número novo e as notas em `docs/notas/X.Y.Z.md`, e abre o PR da versão.
 Seus arquivos não são tocados: ele trabalha em uma pasta temporária. Com `-Local`, para antes de enviar.
 
-Revise as notas nesse PR. **O merge dele publica**: o workflow monta tudo de novo, testa, cria a tag e a release. Em até umas 3 horas, o metal
-de quem já usa mostra a versão nova na barra. Se algo falhar antes de publicar, nada sai: corrija com outro PR, ou rode o workflow de novo.
+Revise as notas nesse PR. **O merge dele publica**: o workflow monta tudo de novo, testa, cria a tag e a release. A partir daí ela **se instala
+sozinha** em quem usa, na próxima vez que o metal abrir, então o PR da versão é a última conferência. Se algo falhar antes de publicar, nada sai: corrija com outro PR, ou rode o workflow de novo.
 
-Uma versão publicada não se troca. Se saiu com problema, desmarque-a como *latest* no GitHub, para o metal parar de oferecê-la, e publique outra.
+Uma versão publicada não se troca. Se saiu com problema, desmarque-a como *latest* no GitHub, para o metal parar de instalá-la em quem ainda não recebeu, e publique outra: quem já recebeu só sai dela com uma versão maior.

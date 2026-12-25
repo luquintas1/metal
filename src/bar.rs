@@ -147,7 +147,11 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     }
     if let Some(version) = &x.update {
         left = left.child(pops(row().key("update").role("button").label(format!("Atualizar o metal para a versão {version}")).ml(8.0).px(6.0).h(18.0).radius(radius() * 0.3).center_y().fill(raised()).hover_fill(hover())
-            .on_press(|s: &mut Bar| if let Some(p) = &s.panel { p.update(panel::show_update) })
+            .on_press(|s: &mut Bar| match crate::update::now() {
+                crate::update::State::Ready(_) => crate::update::press(),
+                // Why it did not work is there
+                _ => if let Some(p) = &s.panel { p.update(panel::show_update) },
+            })
             .child(t(format!("↑ {version}"), SMALL, accent()))));
     }
     let title = row().grow(1.0).min_w(0.0).ml(12.0).gap(8.0).center_y()
