@@ -7,7 +7,7 @@ use crate::look::*;
 use crate::metal::{Flow, metal};
 use crate::net::{By, Level};
 use crate::panel::{self, Kind, Panel};
-use crate::{care, pet, quick, sys, wm};
+use crate::{care, pet, quick, sys, tasks, wm};
 use rune::{AppHandle, Cx, El, PointerEvent, PointerPress, Tx, Waker, WheelEvent, el, icon, row};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -160,8 +160,8 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     // Its numbers may change together with the workspaces, and those never move
     let mut right = row().key("numbers").h_full().instant_changes().center_y().gap(18.0).pr(14.0);
     if x.settings.numbers {
-        right = right.child(ring(format!("{:.0}%", x.cpu.last().unwrap_or(&0.0) * 100.0), 28.0, false, g.cpu.view(&CHIP, Bad::Full, false, still)).key("cpu").role("group").label("Processador"))
-            .child(ring(format!("{:.0}%", x.memory * 100.0), 28.0, false, g.memory.view(&MEMORY, Bad::Full, false, still)).key("memory").role("group").label("Memória"));
+        right = right.child(ring(format!("{:.0}%", x.cpu.last().unwrap_or(&0.0) * 100.0), 28.0, false, g.cpu.view(&CHIP, Bad::Full, false, still)).key("cpu").role("button").label("Processador").hit().on_press(|s: &mut Bar| open(s, Kind::Programs(tasks::By::Cpu))))
+            .child(ring(format!("{:.0}%", x.memory * 100.0), 28.0, false, g.memory.view(&MEMORY, Bad::Full, false, still)).key("memory").role("button").label("Memória").hit().on_press(|s: &mut Bar| open(s, Kind::Programs(tasks::By::Memory))));
     }
     // The internet and the volume share an island. Each bar grows from its own icon
     let half = |key: &str, label: &str| row().key(key.to_string()).role("button").label(label.to_string()).h_full().gap(7.0).center_y().hit();

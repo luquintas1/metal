@@ -9,7 +9,7 @@ use crate::settings::{self, Settings};
 use crate::sp::{self, Login, Setup, Spotify};
 use crate::themes::THEMES;
 use crate::update::{self, State};
-use crate::{care, colors, dock, fonts, keys, quick, shortcuts, sys};
+use crate::{care, colors, dock, fonts, keys, quick, shortcuts, sys, tasks};
 use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, SecretInput, Tx, Waker, WheelEvent, col, el, icon, row, secret_input};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -28,6 +28,8 @@ pub enum Kind {
     Quick,
     /// The home of the bunny
     Pet,
+    /// What each open program uses
+    Programs(tasks::By),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -123,6 +125,7 @@ pub struct Panel {
     pub key: SecretInput,
     pub keys: shortcuts::Page,
     pub care: care::Care,
+    pub tasks: tasks::Page,
     /// The address of this computer, in the quick panel
     pub copied: bool,
     pub flow: Flow,
@@ -141,17 +144,19 @@ pub struct Panel {
 pub fn setup(s: &mut Panel, waker: Waker) {
     s.mixer.listen(waker.clone());
     s.sp.listen(waker.clone());
+    s.tasks.watch.listen(waker.clone());
     update::listen(waker.clone());
     s.hub.listen(waker);
 }
 
 pub fn poll(s: &mut Panel, clock: f64, tx: &mut Tx) -> bool {
-    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet) { s.hub.version() } else { 0 };
+    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet | Kind::Programs(_)) { s.hub.version() } else { 0 };
     // Without a screen it is as if it was always open
     let shown = s.me.as_ref().map_or(cfg!(test), |m| m.is_visible());
     let moved = care::poll(s, shown, clock, tx);
     let news = std::mem::replace(&mut s.seen, version) != version && shown && s.kind != Kind::Power;
-    moved || news
+    let counted = matches!(s.kind, Kind::Programs(_)) && s.tasks.follow() && shown;
+    moved || news || counted
 }
 
 pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
@@ -169,11 +174,13 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
         crate::net::tell(crate::net::Order::Look);
     }
     s.keys.close();
+    s.tasks.close();
     show_font(s);
     if kind == Kind::Pet { care::open(s, tx.clock()) } else { care::close(s) }
     match kind {
         Kind::Mixer | Kind::Quick => s.mixer.open(),
         Kind::Power => s.can_hibernate = sys::can_hibernate(),
+        Kind::Programs(by) => s.tasks.open(&s.hub, by),
         Kind::Settings | Kind::Pet => {}
     }
     if kind != Kind::Settings {
@@ -203,6 +210,7 @@ pub fn on_focus(s: &mut Panel, focused: bool, tx: &mut Tx) {
         s.key.clear_and_hide();
         s.keys.close();
         s.mixer.close();
+        s.tasks.close();
         care::close(s);
         tx.close_window();
     }
@@ -277,6 +285,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
             _ => return false,
         },
         Kind::Pet => return false,
+        Kind::Programs(_) => return tasks::on_key(s, ev, tx),
         Kind::Settings => {
             let n = sets();
             s.keys.close();
@@ -749,6 +758,7 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         Kind::Power => power(s),
         Kind::Settings => settings_view(s),
         Kind::Quick => quick::view(s),
+        Kind::Programs(_) => tasks::view(s),
         Kind::Pet => care::view(s, cx.is_reduced_motion()),
     };
     let panel = col().key("panel").w_full().fill(bg()).clip_rounded(radius()).on_press(|_: &mut Panel| {})
@@ -770,7 +780,7 @@ pub mod tests {
 
     pub fn panel(kind: Kind) -> Runtime<Panel> {
         let state = Panel {
-            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), care: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
+            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), care: Default::default(), tasks: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
             can_hibernate: false, closed: Instant::now(), seen: 0, entrance: None,
         };
         let mut rt = App::new(AppSpec::<Panel> { poll: Some(poll), on_key: Some(on_key), ..AppSpec::without_init("panel", SIZE, view) }).with_state(state).headless_runtime(SIZE, Env::default());

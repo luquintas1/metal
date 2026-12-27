@@ -52,6 +52,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
 | `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/processos` no spotlight | Lista os programas abertos, com o processador e a memória de cada um. O que vem depois filtra: `/processos chrome`. `Enter` duas vezes fecha. Veja [Processos](#processos) |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
@@ -59,7 +60,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | Ilha, no relógio | Cresce com a música (capa, tempo e nome), o volume, o timer e o que acabou de mudar. Com o mouse em cima, ou um clique, abre o player, o calendário e o timer. Desliga no `/config` |
 | Notificações | As de todos os programas aparecem embaixo da barra, à direita, no lugar das do Windows. Clique: vai até o programa. `×`: dispensa. Com o mouse em cima, esperam. Os botões delas e as antigas ficam no `Win-A`. Desliga no `/config` |
 | Números | Workspaces |
-| Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando |
+| Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando. Clique no do processador ou no da memória: abre os [processos](#processos), do que mais usa para o que menos usa |
 | Ilha da rede e do volume | Ícone, barra e números de cada um. Os da rede são o tempo de resposta e o que está baixando (`↓`) e enviando (`↑`) por segundo |
 | Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, ou com a medição desligada no `/config`, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
 | Volume | Clique: mixer, com o volume de cada programa. Roda do mouse: volume. Botão direito: mudo |
@@ -106,6 +107,19 @@ em tela cheia, os atalhos continuam valendo.
 - O volume, e os interruptores: janelas, notificações, esconder o dock e a barra do Windows
 
 Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
+
+## Processos
+
+Quanto cada programa aberto usa, em um painel que abre com um clique no anel do processador ou no da memória. `/processos` no spotlight mostra a mesma lista e filtra.
+
+- Uma linha por programa: os vários processos de um navegador contam juntos. Os sem janela aparecem mais apagados
+- **Processador**: a parte do computador todo que ele usou no último segundo, como no Gerenciador de Tarefas. O total de cima é o do anel
+- **Memória**: a que é só dele (o conjunto de trabalho particular), o mesmo número do Gerenciador de Tarefas. A soma não dá o total do anel, que inclui o que os programas dividem e o que é do próprio Windows
+- **Fechar** (`×` ou `Delete`) pede às janelas dele que fechem, e ele ainda pode perguntar se é para salvar. Com várias janelas, pede de novo. Se continuar aberto, ou se não tiver janela, dá para forçar: pede de novo, e perde o que não foi salvo
+- Não dá para encerrar o metal, os serviços e o que o Windows precisa para funcionar. Programas abertos como administrador o Windows não deixa, e a linha diz isso
+- Enquanto o mouse está na lista, ou um programa está escolhido, ninguém muda de lugar. Os que fecham ficam apagados até você soltar
+
+Pelo teclado: `↑↓` escolhe, `Enter` vai até a janela dele, `Delete` fecha, `←→` troca a ordem. Só mede com a lista aberta, uma vez por segundo.
 
 ## Stremio
 
@@ -223,6 +237,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/system.rs`: a lista das configurações e ferramentas do Windows que o spotlight conhece
 - `src/stremio.rs`: os filmes, os addons e o servidor do Stremio
 - `src/net.rs`: a internet, o Wi-Fi e o Bluetooth. `src/radios.rs`: o que liga e desliga os dois. `src/quick.rs`: o painel rápido
+- `src/procs.rs`: mede os programas abertos, em uma pergunta só ao Windows, e fecha ou encerra um. `src/tasks.rs`: a lista deles, no painel e no spotlight
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
 - `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
@@ -251,6 +266,9 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window panel --scene rapido --snap rapido.png
     cargo run -- --window panel --scene rapido-sem --snap rapido-wifi.png
     cargo run -- --window panel --scene rapido-notebook --snap rapido-notebook.png
+    cargo run -- --window panel --scene processos --snap processos.png
+    cargo run -- --window panel --scene processos-memoria --snap processos-memoria.png
+    cargo run -- --window spot --scene processos --snap processos-busca.png
     cargo run -- --window panel --scene coelho --snap casinha.png
     cargo run -- --window panel --scene coelho-jogo --snap jogo.png
     cargo run -- --window bar-0 --scene coelho --size 1920x32 --snap barra-coelho.png

@@ -166,7 +166,7 @@ fn sessions(device: &IMMDevice) -> windows::core::Result<Vec<(String, String, IS
     Ok(out)
 }
 
-fn path_of(pid: u32) -> String {
+pub fn path_of(pid: u32) -> String {
     let (mut path, mut n) = ([0u16; 1024], 1024);
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
@@ -235,7 +235,7 @@ fn device_name(device: &IMMDevice) -> Option<String> {
 }
 
 /// What the program calls itself, like "Discord", or else the name of its file
-fn name_of(path: &str) -> String {
+pub fn name_of(path: &str) -> String {
     let stem = || Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     description(path).map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(stem)
 }
