@@ -39,6 +39,8 @@ pub enum Do {
     Reload,
     Mode(String),
     Off,
+    /// Mutes the microphone, or opens it
+    Mic,
     Run(String),
     /// Goes to a window, wherever it is
     Reach(Id),
@@ -74,6 +76,7 @@ impl Do {
             "redraw" => alone(Do::Redraw),
             "reload" => alone(Do::Reload),
             "off" => alone(Do::Off),
+            "mic" => alone(Do::Mic),
             "mode" => Some(Do::Mode(rest.into())),
             "run" => (!rest.is_empty()).then(|| Do::Run(rest.into())),
             _ => None,

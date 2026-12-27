@@ -495,6 +495,7 @@ impl Tiler {
                 return self.sync();
             }
             Do::Run(line) => return run(line),
+            Do::Mic => return crate::privacy::toggle(),
             Do::Off => return settings::change(|s| s.tiles = false),
             Do::Reload => {
                 self.read_keys();
@@ -544,7 +545,7 @@ impl Tiler {
                 self.mode = name;
                 self.bind();
             }
-            Do::Pause | Do::Reload | Do::Run(_) | Do::Off => {}
+            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic => {}
         }
         self.apply();
         if self.world.focused != old || self.world.focused.is_some_and(|f| f != sys::foreground()) {

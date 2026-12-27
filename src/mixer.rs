@@ -235,7 +235,7 @@ fn device_name(device: &IMMDevice) -> Option<String> {
 }
 
 /// What the program calls itself, like "Discord", or else the name of its file
-fn name_of(path: &str) -> String {
+pub fn name_of(path: &str) -> String {
     let stem = || Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     description(path).map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(stem)
 }

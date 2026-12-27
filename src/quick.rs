@@ -56,11 +56,11 @@ fn sign(what: &'static Icon, on: bool) -> El {
     if on { out.fill(accent()) } else { out.border(1.0, line()) }
 }
 
-fn card(key: &'static str) -> El {
+pub fn card(key: &'static str) -> El {
     at_once(col().key(key)).w_full().padding(12.0).gap(10.0).radius(radius() * 0.6).border(1.0, line())
 }
 
-fn head(what: &'static Icon, on: bool, title: &'static str, about: String, color: rune::Color) -> El {
+pub fn head(what: &'static Icon, on: bool, title: &'static str, about: String, color: rune::Color) -> El {
     let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(t(title, STRONG, color).truncate());
     if !about.is_empty() {
         words = words.child(t(about, SMALL, muted()).w_full().max_lines(2));

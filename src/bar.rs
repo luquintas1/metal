@@ -7,7 +7,7 @@ use crate::look::*;
 use crate::metal::{Flow, metal};
 use crate::net::{By, Level};
 use crate::panel::{self, Kind, Panel};
-use crate::{care, pet, quick, sys, wm};
+use crate::{care, pet, privacy, quick, sys, wm};
 use rune::{AppHandle, Cx, El, PointerEvent, PointerPress, Tx, Waker, WheelEvent, el, icon, row};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -45,7 +45,7 @@ fn tags(x: &Snap) -> Vec<String> {
 /// Whether the left side of this monitor's bar looks different, or the island needs other room
 fn moved(old: &Snap, new: &Snap, monitor: (i32, i32)) -> bool {
     let left = |x| spaces(x, monitor).into_iter().map(|w| (w.name.clone(), w.focused, w.shown)).collect::<Vec<_>>();
-    left(old) != left(new) || tags(old) != tags(new) || old.update != new.update || old.island != new.island || old.net.level != new.net.level
+    left(old) != left(new) || tags(old) != tags(new) || old.update != new.update || old.island != new.island || old.net.level != new.net.level || old.privacy != new.privacy
 }
 
 pub fn poll(s: &mut Bar, clock: f64, tx: &mut Tx) -> bool {
@@ -213,7 +213,8 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     let power = el().key("power").role("button").label("Energia").size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
         .on_press(|s: &mut Bar| open(s, Kind::Power))
         .child(icon(&POWER, 14.0).color(accent()));
-    right = right.child(row().gap(6.0).child(tray).child(power));
+    // At this end: on a small screen the island can cover the other one
+    right = right.children(privacy::sign(x, roomy)).child(row().gap(6.0).child(tray).child(power));
     // The island is another window, right over it, with the same clock
     let clock = gauge::clock(x).min_w(x.island).justify_center();
 
@@ -287,6 +288,13 @@ pub fn pretend(s: &mut Bar) {
     s.gauges.follow(&x, 0.0);
     s.gauges.land();
     s.hub.publish(x);
+    (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
+}
+
+/// For the pictures: a call with the camera on
+#[cfg(debug_assertions)]
+pub fn watched(s: &mut Bar, muted: bool) {
+    privacy::pretend(&s.hub, muted, true);
     (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
 }
 
@@ -422,6 +430,34 @@ mod tests {
         assert!(at(&rt, "update").is_some());
         // Nothing beside the title makes room for it
         assert_eq!(at(&rt, "clock"), clock);
+    }
+
+    #[test]
+    fn it_tells_who_uses_the_microphone_and_the_camera() {
+        // Also with the island turned off
+        let (hub, mut rt) = bar((0, 0));
+        crate::settings::change(|s| (s.island, s.text) = (false, crate::settings::TEXT.1));
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
+        privacy::pretend(&hub, false, true);
+        roll(&mut rt, "");
+        let r = at(&rt, "privacy").unwrap();
+        assert!(at(&rt, "clock").map(|c| c[0] + c[2]).unwrap() <= r[0] && r[0] + r[2] < at(&rt, "taskbar").unwrap()[0], "{r:?}");
+        assert!(at(&rt, "privacy-camera").is_some());
+        // A click on the microphone mutes it, and another one opens it
+        let r = at(&rt, "privacy-mic").unwrap();
+        for muted in [2, 0] {
+            rt.pointer_move(r[0] + 5.0, r[1] + 5.0);
+            rt.pointer_down(r[0] + 5.0, r[1] + 5.0);
+            rt.frame(film::STEP);
+            rt.pointer_up(r[0] + 5.0, r[1] + 5.0);
+            roll(&mut rt, "");
+            assert_eq!(privacy::now().mics, (2, muted));
+        }
+        crate::settings::change(|s| s.privacy = false);
+        hub.restyle();
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
     }
 
     #[test]

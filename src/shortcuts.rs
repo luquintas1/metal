@@ -78,6 +78,7 @@ fn says(what: &Do) -> String {
         Do::Mode(name) if name.is_empty() => "Sair do modo".into(),
         Do::Mode(name) => format!("Modo {name}"),
         Do::Off => "Desligar janelas".into(),
+        Do::Mic => "Silenciar o microfone".into(),
         Do::Reach(_) => String::new(),
         Do::Run(line) => {
             let (program, args) = line.split_once(' ').unwrap_or((line, ""));

@@ -63,6 +63,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | Ilha da rede e do volume | Ícone, barra e números de cada um. Os da rede são o tempo de resposta e o que está baixando (`↓`) e enviando (`↑`) por segundo |
 | Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, ou com a medição desligada no `/config`, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
 | Volume | Clique: mixer, com o volume de cada programa. Roda do mouse: volume. Botão direito: mudo |
+| Microfone e câmera | Só aparecem enquanto algum programa usa um deles, com o nome dele. Clique no microfone: silencia, e o ícone fica riscado; outro clique liga de novo. Clique na câmera ou no nome: abre o painel com [quem está usando](#microfone-e-câmera). Desliga no `/config`, **Geral** |
 | `⏻` | Bloquear, suspender, sair da conta, reiniciar ou desligar. O que fecha programas pede de novo |
 | O coelhinho de metal líquido | Passeia pela barra e dorme, também quando o computador está muito ocupado. Vem até o mouse, e com um clique pula de alegria. Precisa de cuidados: um balão mostra do quê. Botão direito, ou `/coelho` no spotlight: abre a [casinha](#coelhinho) |
 | `▴` | Mostra a barra do Windows, com os ícones perto do relógio |
@@ -106,6 +107,17 @@ em tela cheia, os atalhos continuam valendo.
 - O volume, e os interruptores: janelas, notificações, esconder o dock e a barra do Windows
 
 Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
+
+## Microfone e câmera
+
+O Windows anota quando cada programa começa e para de usar os dois, e o metal lê isso. No painel, um clique em um programa vai até a janela dele.
+
+- **Silenciar** vale para todos os microfones ligados ao computador, porque um programa pode usar qualquer um. Um fone que chega depois também fica mudo.
+  Ao ligar de novo, volta só o que o metal silenciou: o que já estava mudo continua
+- Se você liga um microfone por outro lugar, o metal acompanha e não silencia de novo. Só mostra mudo quando todos estão
+- O mudo é do Windows, e continua se o metal fechar. Programas de música que falam direto com a placa (ASIO, modo exclusivo) podem não obedecer
+- **A câmera não tem botão de desligar.** O Windows não tem um: a permissão só é vista quando o programa abre a câmera, e programas de fora da loja podem passar por cima dela. Para desligar, use o programa. O painel leva até ele e às permissões do Windows
+- Para ter um atalho: no `/config`, **Atalhos**, clique no `+` de **Silenciar o microfone**. Ele vem sem teclas, e quem já tinha um `keys.txt` precisa pôr nele uma linha, como `alt+n = mic`. Como os outros, só vale com o metal organizando as janelas. Sem ninguém usando o microfone, a barra mostra por 3 segundos como ele ficou
 
 ## Stremio
 
@@ -177,7 +189,8 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
-Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
+Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum. Quem usa o microfone e a câmera também: o metal
+não abre nenhum dos dois, e só guarda, em `%LOCALAPPDATA%\Metal\mic.json`, quais microfones ele silenciou.
 
 ## Code signing policy
 
@@ -223,6 +236,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/system.rs`: a lista das configurações e ferramentas do Windows que o spotlight conhece
 - `src/stremio.rs`: os filmes, os addons e o servidor do Stremio
 - `src/net.rs`: a internet, o Wi-Fi e o Bluetooth. `src/radios.rs`: o que liga e desliga os dois. `src/quick.rs`: o painel rápido
+- `src/privacy.rs`: quem usa o microfone e a câmera, o aviso na barra, o painel e o mudo
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
 - `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
@@ -254,6 +268,9 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window panel --scene coelho --snap casinha.png
     cargo run -- --window panel --scene coelho-jogo --snap jogo.png
     cargo run -- --window bar-0 --scene coelho --size 1920x32 --snap barra-coelho.png
+    cargo run -- --window bar-0 --scene privacidade --size 1920x32 --snap barra-privacidade.png
+    cargo run -- --window bar-0 --scene privacidade-mudo --size 1920x32 --snap barra-mudo.png
+    cargo run -- --window panel --scene privacidade --snap privacidade.png
     cargo run -- --window menu --scene janelas --snap menu.png
     cargo run -- --window island-0 --scene aberta --snap ilha.png
     cargo run -- --window toasts --scene cheia --snap notificacoes.png

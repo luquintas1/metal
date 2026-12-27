@@ -40,6 +40,7 @@ mod panel;
 mod pet;
 mod pins;
 mod place;
+mod privacy;
 mod quality;
 mod quick;
 mod radios;
@@ -278,6 +279,7 @@ fn trial() -> bool {
 
 fn start(hub: &Arc<hub::Hub>, index: &worker::SharedIndex, focus: &Arc<frames::Focus>, displays: &[Display]) {
     pet::keep();
+    privacy::run(hub.clone());
     let (dirty, events) = std::sync::mpsc::channel();
     taskbar::hide();
     taskbar::run(dirty.clone());
@@ -340,6 +342,12 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("coelho-dorme", |s| care::pretend(s, |p| (p.asleep, p.energy) = (true, 0.4))),
             #[cfg(debug_assertions)]
             ("coelho-jogo", |s| { care::pretend(s, |p| p.best = 210); s.care.game = Some(hop::pretend()) }),
+            #[cfg(debug_assertions)]
+            ("privacidade", |s| { s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, false, true) }),
+            #[cfg(debug_assertions)]
+            ("privacidade-mudo", |s| { s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, false) }),
+            #[cfg(debug_assertions)]
+            ("privacidade-claro", |s| { settings::change(|s| s.theme = themes::find("Claro").unwrap()); s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, true) }),
             ("energia", |s| s.kind = panel::Kind::Power),
             ("config", |s| s.kind = panel::Kind::Settings),
             ("dock", |s| { s.kind = panel::Kind::Settings; s.picked = panel::DOCK }),
@@ -471,6 +479,12 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
                 ("coelho", bar::neglect),
                 #[cfg(debug_assertions)]
                 ("atualizar", bar::outdate),
+                #[cfg(debug_assertions)]
+                ("privacidade", |s| bar::watched(s, false)),
+                #[cfg(debug_assertions)]
+                ("privacidade-mudo", |s| bar::watched(s, true)),
+                #[cfg(debug_assertions)]
+                ("privacidade-claro", |s| { settings::change(|s| (s.theme, s.bar) = (themes::find("Claro").unwrap(), settings::OF_THEME)); bar::watched(s, true) }),
                 #[cfg(debug_assertions)]
                 ("notebook", bar::pretend), ("balanco", |s| s.logo.swing(-0.2)), ("balanco-volta", |s| s.logo.swing(-0.6)),
             ],
@@ -662,7 +676,7 @@ fn demo() -> hub::Snap {
         date: "qui 24 dez".into(), time: "15:42".into(), focused: 3,
         wm: Some(Wm { workspaces: vec![space("1", false, false), space("2", true, true), space("3", false, false)], ..Default::default() }),
         windows: vec![Window { handle: 3, title: "nvim ~/metal/src/main.rs".into(), app_id: String::new(), exe: r"C:\t\Terminal.exe".into() }],
-        settings: Default::default(), update: None, pet: Default::default(),
+        settings: Default::default(), update: None, pet: Default::default(), privacy: Default::default(),
         dock: vec![app("Comet", true, &[1, 2]), app("Explorer", true, &[]), app("Terminal", false, &[3]), app("Claude", false, &[4])],
         island: 0.0, taskbar: false, trash: true, recent: vec![3, 1, 2, 4],
     }

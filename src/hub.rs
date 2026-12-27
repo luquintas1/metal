@@ -61,6 +61,7 @@ pub struct Snap {
     pub taskbar: bool, // Windows' own is on the screen
     pub recent: Vec<isize>, // Windows, the last one used first
     pub trash: bool, // There is something in it
+    pub privacy: crate::privacy::Look, // Who uses the microphone and the camera. Always the current one too
     pub island: f32, // Room for it in the middle of the bar, in points. Also always the current one
     pub settings: crate::settings::Settings, // Always the current ones, whatever is published
     pub update: Option<String>, // A version that is newer than this one
@@ -133,6 +134,7 @@ impl Hub {
         snap.settings = crate::settings::now();
         // Hidden, no time passes for it
         snap.pet = if snap.settings.bunny { crate::pet::look() } else { Default::default() };
+        snap.privacy = if snap.settings.privacy { crate::privacy::now() } else { Default::default() };
         snap.island = if snap.settings.island { self.island.load(Ordering::Relaxed) as f32 } else { 0.0 };
         {
             let mut old = lock(&self.snap);

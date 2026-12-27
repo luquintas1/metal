@@ -14,6 +14,7 @@
 #   close, pause, redraw, reload
 #   mode NOME             só as teclas de [NOME] valem, até `mode`
 #   off                   para de cuidar das janelas (`/janelas` liga de novo)
+#   mic                   silencia o microfone, ou liga de novo
 #   run PROGRAMA ...      sem aspas no caminho
 
 alt+h alt+left = focus left
@@ -76,6 +77,8 @@ alt+shift+p = pause
 alt+shift+r = reload
 alt+shift+w = redraw
 alt+shift+e = off
+
+= mic
 
 alt+enter = run wt
 alt+e = run explorer

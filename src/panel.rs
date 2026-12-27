@@ -9,7 +9,7 @@ use crate::settings::{self, Settings};
 use crate::sp::{self, Login, Setup, Spotify};
 use crate::themes::THEMES;
 use crate::update::{self, State};
-use crate::{care, colors, dock, fonts, keys, quick, shortcuts, sys};
+use crate::{care, colors, dock, fonts, keys, privacy, quick, shortcuts, sys};
 use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, SecretInput, Tx, Waker, WheelEvent, col, el, icon, row, secret_input};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -28,6 +28,8 @@ pub enum Kind {
     Quick,
     /// The home of the bunny
     Pet,
+    /// Who uses the microphone and the camera
+    Privacy,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -76,10 +78,10 @@ const SHARED: [usize; 4] = [0, WINDOWS + 1, WINDOWS + 2, WINDOWS + 3];
 pub const FONT: usize = 3;
 pub const WINDOWS: usize = 5;
 pub const GENERAL: usize = 9;
-pub const UPDATE: usize = 16;
-pub const DOCK: usize = 17;
-pub const KEYS: usize = 22;
-pub const SPOTIFY: usize = 23;
+pub const UPDATE: usize = 17;
+pub const DOCK: usize = 18;
+pub const KEYS: usize = 23;
+pub const SPOTIFY: usize = 24;
 const PAGES: [(&str, usize); 7] = [("Cores", 0), ("Letra", FONT), ("Janelas", WINDOWS), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
 /// The last page is only for who has the player
 fn pages() -> &'static [(&'static str, usize)] {
@@ -88,7 +90,7 @@ fn pages() -> &'static [(&'static str, usize)] {
 fn sets() -> usize {
     if sp::there() { SETS.len() } else { SPOTIFY }
 }
-static SETS: [Set; 24] = [
+static SETS: [Set; 25] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
@@ -103,6 +105,7 @@ static SETS: [Set; 24] = [
     Set::Switch("Números do computador", |s| &mut s.numbers),
     Set::Switch("Ilha", |s| &mut s.island),
     Set::Switch("Notificações", |s| &mut s.toasts),
+    Set::Switch("Microfone e câmera em uso", |s| &mut s.privacy),
     Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
     Set::Switch("Atualizar sozinho", |s| &mut s.updates),
     Set::Update,
@@ -146,7 +149,7 @@ pub fn setup(s: &mut Panel, waker: Waker) {
 }
 
 pub fn poll(s: &mut Panel, clock: f64, tx: &mut Tx) -> bool {
-    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet) { s.hub.version() } else { 0 };
+    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet | Kind::Privacy) { s.hub.version() } else { 0 };
     // Without a screen it is as if it was always open
     let shown = s.me.as_ref().map_or(cfg!(test), |m| m.is_visible());
     let moved = care::poll(s, shown, clock, tx);
@@ -174,7 +177,7 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
     match kind {
         Kind::Mixer | Kind::Quick => s.mixer.open(),
         Kind::Power => s.can_hibernate = sys::can_hibernate(),
-        Kind::Settings | Kind::Pet => {}
+        Kind::Settings | Kind::Pet | Kind::Privacy => {}
     }
     if kind != Kind::Settings {
         frost::shoot(Place::Corner); // The settings come after the spotlight, which already did
@@ -276,7 +279,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => return false,
         },
-        Kind::Pet => return false,
+        Kind::Pet | Kind::Privacy => return false,
         Kind::Settings => {
             let n = sets();
             s.keys.close();
@@ -749,6 +752,7 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         Kind::Power => power(s),
         Kind::Settings => settings_view(s),
         Kind::Quick => quick::view(s),
+        Kind::Privacy => privacy::view(s),
         Kind::Pet => care::view(s, cx.is_reduced_motion()),
     };
     let panel = col().key("panel").w_full().fill(bg()).clip_rounded(radius()).on_press(|_: &mut Panel| {})
@@ -1011,6 +1015,22 @@ pub mod tests {
         });
         roll(&mut rt, "");
         assert!(at(&rt, "bluetooth").is_none() && at(&rt, "wifi").is_none() && at(&rt, "net").is_some());
+    }
+
+    #[test]
+    fn the_panel_tells_who_uses_the_microphone() {
+        let mut rt = panel(Kind::Privacy);
+        assert!(at(&rt, "privacy-turn").is_none(), "there is no microphone to mute");
+        rt.update(|s, _| privacy::pretend(&s.hub, false, true));
+        roll(&mut rt, "");
+        assert!(at(&rt, r"mic-C:\o\obs64.exe").is_some() && at(&rt, r"camera-C:\d\Discord.exe").is_some() && at(&rt, r"camera-C:\o\obs64.exe").is_none());
+        let r = at(&rt, "privacy-turn").unwrap();
+        rt.pointer_move(r[0] + 20.0, r[1] + 18.0);
+        rt.pointer_down(r[0] + 20.0, r[1] + 18.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(r[0] + 20.0, r[1] + 18.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(privacy::now().mics, (2, 2));
     }
 
     #[test]
