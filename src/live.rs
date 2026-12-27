@@ -1,6 +1,7 @@
 //! What is going on now: the music, the timer, and what has just happened. The islands of all the
 //! monitors read it from here.
 use crate::hub::Hub;
+use crate::lyrics::Lyrics;
 use crate::media::{Event, Order, Track};
 use crate::sys;
 use crate::timer::Timer;
@@ -71,6 +72,7 @@ pub struct Live {
     wakers: Mutex<Vec<Waker>>,
     clock: Mutex<Option<Sender<()>>>,
     player: Mutex<Option<Sender<Event>>>,
+    pub lyrics: Arc<Lyrics>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -79,7 +81,7 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Live {
     pub fn new(hub: Arc<Hub>) -> Self {
-        Live { hub, state: Default::default(), version: Default::default(), wakers: Default::default(), clock: Default::default(), player: Default::default() }
+        Live { hub, state: Default::default(), version: Default::default(), wakers: Default::default(), clock: Default::default(), player: Default::default(), lyrics: Default::default() }
     }
 
     pub fn state(&self) -> State {
@@ -150,7 +152,7 @@ impl Live {
         self.change(|s| {
             let title = |t: &Option<Track>| t.as_ref().filter(|t| t.playing).map(|t| t.title.clone());
             let new = title(&track).filter(|t| s.track.as_ref().is_none_or(|old| old.title != *t));
-            s.track = track;
+            s.track = track.map(|t| t.after(s.track.as_ref()));
             if new.is_some() && !first {
                 s.tell(Notice::Track, Instant::now());
             }
@@ -271,8 +273,8 @@ mod tests {
     #[test]
     fn only_new_music_is_news() {
         let track = |title: &str, playing| Some(Track {
-            title: title.into(), artist: String::new(), app: String::new(), playing, position: Duration::ZERO, at: Instant::now(),
-            rate: 1.0, length: Duration::ZERO, can_seek: false, can_next: false, can_back: false, art: None,
+            title: title.into(), artist: String::new(), album: String::new(), app: String::new(), playing, position: Duration::ZERO, at: Instant::now(),
+            rate: 1.0, length: Duration::ZERO, can_seek: false, can_next: false, can_back: false, art: None, told: (0, 0),
         });
         let live = Live::new(Arc::default());
         let told = |t| {

@@ -7,6 +7,7 @@
 //! Windows of other workspaces are cloaked, as Windows does with its virtual desktops. If Metal
 //! ends in a bad way they would stay like that, so all of them are in a file, and the guard
 //! (`metal --guard`) brings them back.
+use crate::lang::{Said, Tr};
 use crate::hub::{Wm, Workspace};
 use crate::keys::{self, Do, Key};
 use crate::tree::{Id, Place, Rect, Screen, State, World};
@@ -282,7 +283,7 @@ fn cursor() -> (i32, i32) {
 
 /// Whether Windows does not let us change it: the program runs as administrator, and metal does not.
 /// It is asked for a change that changes nothing, only to see the answer
-fn locked(id: Id) -> bool {
+pub fn locked(id: Id) -> bool {
     let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS;
     unsafe { SetWindowPos(win(id), None, 0, 0, 0, 0, how) }.is_err_and(|e| e.code() == ERROR_ACCESS_DENIED.to_hresult())
 }
@@ -324,6 +325,8 @@ const BARE: Duration = Duration::from_millis(300);
 /// Zero when Metal is not the window manager
 static THREAD: AtomicU32 = AtomicU32::new(0);
 static ORDERS: Mutex<Vec<Do>> = Mutex::new(vec![]);
+/// The line of the file that makes no sense
+const WRONG: Tr = Tr("keys.txt linha {}", "keys.txt line {}");
 const LOOK: u32 = WM_APP + 1;
 const STOP: u32 = WM_APP + 2;
 
@@ -414,7 +417,7 @@ struct Tiler {
     emptied: Option<Instant>,
     dragging: Option<Id>,
     keys: Vec<Key>,
-    problem: Option<String>,
+    problem: Option<Said>,
     mode: String,
     paused: bool,
     due: Option<Instant>,
@@ -457,17 +460,17 @@ impl Tiler {
         for (i, k) in self.keys.iter().enumerate() {
             unsafe {
                 let _ = UnregisterHotKey(None, i as i32);
-                let on = !self.game && if self.paused { k.what == Do::Pause } else { k.mode == self.mode };
+                let on = !crate::shot::always(k) && !self.game && if self.paused { k.what == Do::Pause } else { k.mode == self.mode };
                 let mods = k.mods | if k.what.repeats() { 0 } else { MOD_NOREPEAT.0 };
                 if on && RegisterHotKey(None, i as i32, HOT_KEY_MODIFIERS(mods), k.code).is_err() {
                     busy.push(Taken { mods: k.mods, code: k.code, at: i, repeats: k.what.repeats() });
                 }
             }
         }
-        let first = busy.first().map(|b| format!("{} ocupado", self.keys[b.at].name));
+        let first = busy.first().map(|b| Said::About(Tr("{} ocupado", "{} taken"), self.keys[b.at].name.clone()));
         let busy = if taken::hold(busy) { None } else { first };
         if self.mode.is_empty() && !self.paused {
-            self.problem = self.problem.take().filter(|p| p.starts_with("keys.txt")).or(busy);
+            self.problem = self.problem.take().filter(|p| matches!(p, Said::About(what, _) if *what == WRONG)).or(busy);
         }
     }
 
@@ -478,7 +481,7 @@ impl Tiler {
         taken::hold(vec![]);
         let file = keys::now();
         self.keys = file.keys.clone();
-        self.problem = file.wrong.map(|n| format!("keys.txt linha {n}"));
+        self.problem = file.wrong.map(|n| Said::About(WRONG, n.to_string()));
         // Without its keys there would be no way out of it
         if !self.keys.iter().any(|k| k.mode == self.mode) {
             self.mode.clear();
@@ -495,7 +498,9 @@ impl Tiler {
                 return self.sync();
             }
             Do::Run(line) => return run(line),
+            Do::Mic => return crate::privacy::toggle(),
             Do::Off => return settings::change(|s| s.tiles = false),
+            Do::Shot => return crate::shot::shoot(),
             Do::Reload => {
                 self.read_keys();
                 return self.sync();
@@ -544,7 +549,7 @@ impl Tiler {
                 self.mode = name;
                 self.bind();
             }
-            Do::Pause | Do::Reload | Do::Run(_) | Do::Off => {}
+            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic | Do::Shot => {}
         }
         self.apply();
         if self.world.focused != old || self.world.focused.is_some_and(|f| f != sys::foreground()) {
@@ -908,7 +913,7 @@ impl Tiler {
             .map(|(i, (used, shown, screen))| Workspace { name: name(i), focused: i == current, shown, used, monitor: self.names[screen] }).collect();
         let mut windows: Vec<_> = self.world.ids().into_iter().map(|id| (id, id.to_string(), name(self.world.space(id).unwrap_or_default()))).collect();
         windows.sort();
-        let mode = if self.mode.is_empty() { self.problem.clone().unwrap_or_default() } else { self.mode.clone() };
+        let mode = if self.mode.is_empty() { self.problem.as_ref().map(Said::now).unwrap_or_default() } else { self.mode.clone() };
         (self.out)(Some(Wm { workspaces, mode, paused: self.paused, windows }));
     }
 

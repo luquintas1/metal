@@ -3,6 +3,7 @@
 //!
 //! It never dies. While nobody is at the computer everything is slow and stops before it gets bad, so
 //! that a night, or a holiday, is no punishment. How it is stays in `%LOCALAPPDATA%\Metal\pet.json`.
+use crate::lang::{Tr, tr};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -20,7 +21,9 @@ const ALONE: u64 = 600;
 /// Hours of hunger or dirt that make it sick
 const PATIENCE: f32 = 3.0;
 /// What each age is called, and how much care it takes to get there
-pub const AGES: [(&str, u32); 3] = [("Filhote", 0), ("Jovem", 40), ("Adulto", 150)];
+pub const AGES: [(Tr, u32); 3] = [(Tr("Filhote", "Baby"), 0), (Tr("Jovem", "Young"), 40), (Tr("Adulto", "Adult"), 150)];
+/// Until it gets another one. In the file it is always the first
+const FIRST_NAME: Tr = Tr("Coelhinho", "Bunny");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Need {
@@ -85,7 +88,7 @@ impl Default for Pet {
     fn default() -> Self {
         let now = today();
         Pet {
-            name: "Coelhinho".into(), born: now, food: 0.6, joy: 0.7, energy: 0.9, clean: 1.0, carrots: 3, mess: vec![], asleep: false, sick: false, care: 0, best: 0,
+            name: FIRST_NAME.0.into(), born: now, food: 0.6, joy: 0.7, energy: 0.9, clean: 1.0, carrots: 3, mess: vec![], asleep: false, sick: false, care: 0, best: 0,
             tummy: 0.0, wait: 0.0, bad: 0.0, petted: 0, seen: now, home: false,
         }
     }
@@ -175,23 +178,23 @@ impl Pet {
     /// What it would say
     pub fn says(&self) -> &'static str {
         match self.need() {
-            Need::Cure => "Não estou me sentindo bem...",
-            Need::Food => "Que fome!",
-            Need::Sleep => "Que sono...",
-            Need::Bath => "Preciso de um banho",
-            Need::Play => "Vamos brincar?",
+            Need::Cure => tr("Não estou me sentindo bem...", "I don't feel so good..."),
+            Need::Food => tr("Que fome!", "I'm so hungry!"),
+            Need::Sleep => tr("Que sono...", "So sleepy..."),
+            Need::Bath => tr("Preciso de um banho", "I need a bath"),
+            Need::Play => tr("Vamos brincar?", "Shall we play?"),
             Need::None if self.asleep => "zzz...",
-            Need::None if !self.mess.is_empty() => "Ops. Limpa pra mim?",
-            Need::None if self.joy > 0.8 => "Que dia bom!",
-            Need::None => "Tudo certo por aqui",
+            Need::None if !self.mess.is_empty() => tr("Ops. Limpa pra mim?", "Oops. Clean it up for me?"),
+            Need::None if self.joy > 0.8 => tr("Que dia bom!", "What a nice day!"),
+            Need::None => tr("Tudo certo por aqui", "All good here"),
         }
     }
 
     pub fn can_eat(&self, what: Food) -> Answer {
         match what {
-            _ if self.asleep => Err("Está dormindo"),
-            _ if self.food > 0.95 => Err("Está de barriga cheia"),
-            Food::Carrot if self.carrots == 0 => Err("Acabaram. Tem mais no jogo"),
+            _ if self.asleep => Err(tr("Está dormindo", "Asleep")),
+            _ if self.food > 0.95 => Err(tr("Está de barriga cheia", "Already full")),
+            Food::Carrot if self.carrots == 0 => Err(tr("Acabaram. Tem mais no jogo", "All gone. There are more in the game")),
             _ => Ok(()),
         }
     }
@@ -214,8 +217,8 @@ impl Pet {
 
     pub fn wash(&mut self) -> Answer {
         match self {
-            p if p.asleep => return Err("Está dormindo"),
-            p if p.clean > 0.95 => return Err("Já está brilhando"),
+            p if p.asleep => return Err(tr("Está dormindo", "Asleep")),
+            p if p.clean > 0.95 => return Err(tr("Já está brilhando", "Already sparkling")),
             _ => {}
         }
         self.clean = 1.0;
@@ -242,7 +245,7 @@ impl Pet {
 
     pub fn heal(&mut self) -> Answer {
         if !self.sick {
-            return Err("Não está doente");
+            return Err(tr("Não está doente", "Not sick"));
         }
         (self.sick, self.bad) = (false, 0.0);
         self.care += 3;
@@ -252,7 +255,7 @@ impl Pet {
     /// To bed, or out of it
     pub fn bed(&mut self) -> Answer {
         if !self.asleep && self.energy > 0.9 {
-            return Err("Está sem sono");
+            return Err(tr("Está sem sono", "Not sleepy"));
         }
         self.asleep = !self.asleep;
         Ok(())
@@ -260,10 +263,10 @@ impl Pet {
 
     pub fn can_play(&self) -> Answer {
         match self {
-            p if p.asleep => Err("Está dormindo"),
-            p if p.sick => Err("Está doente: precisa de remédio"),
-            p if p.food < 0.1 => Err("Está com fome demais para jogar"),
-            p if p.energy < 0.12 => Err("Está cansado demais para jogar"),
+            p if p.asleep => Err(tr("Está dormindo", "Asleep")),
+            p if p.sick => Err(tr("Está doente: precisa de remédio", "Sick: needs medicine")),
+            p if p.food < 0.1 => Err(tr("Está com fome demais para jogar", "Too hungry to play")),
+            p if p.energy < 0.12 => Err(tr("Está cansado demais para jogar", "Too tired to play")),
             _ => Ok(()),
         }
     }
@@ -280,10 +283,14 @@ impl Pet {
         better
     }
 
+    pub fn called(&self) -> String {
+        if self.name == FIRST_NAME.0 { FIRST_NAME.into() } else { self.name.clone() }
+    }
+
     pub fn call(&mut self, name: &str) {
         let name: String = name.trim().chars().filter(|c| !c.is_control()).take(NAME).collect();
         if !name.is_empty() {
-            self.name = name;
+            self.name = if name == FIRST_NAME.1 { FIRST_NAME.0.into() } else { name };
         }
     }
 
@@ -528,5 +535,17 @@ mod tests {
         assert!(dir.join("pet.broken.json").exists());
         assert_eq!(Pet::read(&json!({ "food": 9, "carrots": 100_000, "mess": [0, 300, 5, "x"], "bad": -3 })), Pet { food: 1.0, carrots: CARROTS, mess: vec![5], ..Pet::read(&json!({})) });
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn it_has_a_name_in_each_language_until_it_gets_one() {
+        let mut p = Pet::default();
+        crate::settings::change(|s| s.language = 2);
+        assert_eq!((p.called().as_str(), p.name.as_str()), ("Bunny", "Coelhinho"));
+        // Opened to be changed, and left as it was
+        p.call("Bunny");
+        assert_eq!(p.name, "Coelhinho");
+        p.call("Tim");
+        assert_eq!(p.called(), "Tim");
     }
 }

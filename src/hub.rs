@@ -61,6 +61,7 @@ pub struct Snap {
     pub taskbar: bool, // Windows' own is on the screen
     pub recent: Vec<isize>, // Windows, the last one used first
     pub trash: bool, // There is something in it
+    pub privacy: crate::privacy::Look, // Who uses the microphone and the camera. Always the current one too
     pub island: f32, // Room for it in the middle of the bar, in points. Also always the current one
     pub settings: crate::settings::Settings, // Always the current ones, whatever is published
     pub update: Option<String>, // A version that is newer than this one
@@ -136,6 +137,8 @@ impl Hub {
         snap.island = if snap.settings.island { self.island.load(Ordering::Relaxed) as f32 } else { 0.0 };
         {
             let mut old = lock(&self.snap);
+            // Read with the lock: an older one that came later would say muted of an open microphone
+            snap.privacy = crate::privacy::seen(snap.settings.privacy);
             if **old == snap {
                 return;
             }

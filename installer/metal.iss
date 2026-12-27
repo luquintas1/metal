@@ -30,19 +30,28 @@ OutputBaseFilename=metal-{#Version}-setup
 SetupIconFile=..\assets\metal.ico
 UninstallDisplayIcon={app}\metal.exe
 UninstallDisplayName=Metal
-InfoBeforeFile=antes.txt
 LicenseFile=..\LICENSE
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 ; metal --quit closes it, and puts the taskbar back
 CloseApplications=no
+; The one of Windows, and English when it is any other. An update stays in the one it was installed in
+ShowLanguageDialog=no
 
 [Languages]
-Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+; The first is the one for whoever has none of them
+Name: "en"; MessagesFile: "compiler:Default.isl"; InfoBeforeFile: "before.txt"
+Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"; InfoBeforeFile: "antes.txt"
+
+[CustomMessages]
+ptbr.WithWindows=Abrir o metal junto com o Windows
+en.WithWindows=Open metal when Windows starts
+ptbr.OpenNow=Abrir o metal agora
+en.OpenNow=Open metal now
 
 [Tasks]
-Name: "startup"; Description: "Abrir o metal junto com o Windows"
+Name: "startup"; Description: "{cm:WithWindows}"
 
 [Files]
 Source: "..\dist\metal.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -54,7 +63,7 @@ Name: "{autoprograms}\Metal"; Filename: "{app}\metal.exe"
 Name: "{userstartup}\Metal"; Filename: "{app}\metal.exe"; Tasks: startup
 
 [Run]
-Filename: "{app}\metal.exe"; Description: "Abrir o metal agora"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\metal.exe"; Description: "{cm:OpenNow}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -86,7 +95,14 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code: Integer;
 begin
   if Step = usUninstall then
+  begin
     Leave;
+    { A microphone that metal muted would stay mute, with nobody left to say why }
+    if FileExists(ExpandConstant('{app}\metal.exe')) then
+      Exec(ExpandConstant('{app}\metal.exe'), '--unmute', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
 end;

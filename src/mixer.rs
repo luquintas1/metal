@@ -1,5 +1,6 @@
 //! The volume of the computer and of each program. Windows answers slowly, so another thread asks
 //! it, and only while the mixer is open.
+use crate::lang::tr;
 use crate::sys;
 use rune::Waker;
 use std::collections::HashMap;
@@ -64,7 +65,7 @@ impl Mixer {
     #[cfg(any(test, debug_assertions))]
     pub fn pretend(&self) {
         let line = |key: &str, name: &str, volume, muted| Line { key: key.into(), name: name.into(), volume, muted, ..Default::default() };
-        self.publish(vec![line(ALL, "Alto-falantes (Realtek Audio)", 0.4, false), line("a", "Firefox", 0.8, false), line("b", "Discord", 0.55, true), line("c", "mpv", 1.0, false), line(SYSTEM, "Sons do sistema", 0.0, false)]);
+        self.publish(vec![line(ALL, tr("Alto-falantes (Realtek Audio)", "Speakers (Realtek Audio)"), 0.4, false), line("a", "Firefox", 0.8, false), line("b", "Discord", 0.55, true), line("c", "mpv", 1.0, false), line(SYSTEM, tr("Sons do sistema", "System sounds"), 0.0, false)]);
     }
 
     fn publish(&self, lines: Vec<Line>) {
@@ -166,7 +167,7 @@ fn sessions(device: &IMMDevice) -> windows::core::Result<Vec<(String, String, IS
     Ok(out)
 }
 
-fn path_of(pid: u32) -> String {
+pub fn path_of(pid: u32) -> String {
     let (mut path, mut n) = ([0u16; 1024], 1024);
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };
@@ -182,7 +183,7 @@ fn read(names: &mut HashMap<String, String>) -> Vec<Line> {
     unsafe {
         if let Ok(all) = device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
             out.push(Line {
-                key: ALL.into(), name: device_name(&device).unwrap_or_else(|| "Volume geral".into()), icon: String::new(),
+                key: ALL.into(), name: device_name(&device).unwrap_or_else(|| tr("Volume geral", "Main volume").into()), icon: String::new(),
                 volume: all.GetMasterVolumeLevelScalar().unwrap_or_default(), muted: all.GetMute().is_ok_and(|m| m.as_bool()),
             });
         }
@@ -191,7 +192,7 @@ fn read(names: &mut HashMap<String, String>) -> Vec<Line> {
             if programs.iter().any(|l| l.key == key) {
                 continue;
             }
-            let name = names.entry(key.clone()).or_insert_with(|| if key == SYSTEM { "Sons do sistema".into() } else { name_of(&path) }).clone();
+            let name = if key == SYSTEM { tr("Sons do sistema", "System sounds").into() } else { names.entry(key.clone()).or_insert_with(|| name_of(&path)).clone() };
             let icon = if key == SYSTEM { String::new() } else { format!("file:{path}") };
             programs.push(Line { volume: volume.GetMasterVolume().unwrap_or_default(), muted: volume.GetMute().is_ok_and(|m| m.as_bool()), key, name, icon });
         }
@@ -235,7 +236,7 @@ fn device_name(device: &IMMDevice) -> Option<String> {
 }
 
 /// What the program calls itself, like "Discord", or else the name of its file
-fn name_of(path: &str) -> String {
+pub fn name_of(path: &str) -> String {
     let stem = || Path::new(path).file_stem().unwrap_or_default().to_string_lossy().into_owned();
     description(path).map(|d| d.trim().to_string()).filter(|d| !d.is_empty()).unwrap_or_else(stem)
 }

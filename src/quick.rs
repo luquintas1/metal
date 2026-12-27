@@ -1,5 +1,6 @@
 //! The quick panel, under the bar: whether there is internet and through what, the Bluetooth of
 //! who has it, the volume, and what is turned on and off most.
+use crate::lang::{Tr, tr};
 use crate::hub::Snap;
 use crate::look::*;
 use crate::mixer::ALL;
@@ -14,9 +15,9 @@ use std::sync::atomic::Ordering;
 pub fn trouble(net: &Net) -> Option<&'static str> {
     match net.level {
         Level::Internet | Level::Unknown => None,
-        Level::Off => Some("DESCONECTADO"),
-        Level::Local => Some("SEM INTERNET"),
-        Level::Login => Some("ENTRAR NA REDE"),
+        Level::Off => Some(tr("DESCONECTADO", "DISCONNECTED")),
+        Level::Local => Some(tr("SEM INTERNET", "NO INTERNET")),
+        Level::Login => Some(tr("ENTRAR NA REDE", "SIGN IN TO NETWORK")),
     }
 }
 
@@ -29,16 +30,16 @@ fn says(net: &Net) -> (&'static str, String) {
         m => format!("  ·  {:.1} Gbps", m as f32 / 1000.0),
     };
     let through = match (net.by, net.signal) {
-        (By::Cable, _) => format!("Cabo{speed}"),
-        (By::Wifi, Some(signal)) => format!("{}  ·  sinal {signal}%", net.name),
+        (By::Cable, _) => tr!("Cabo{speed}", "Cable{speed}"),
+        (By::Wifi, Some(signal)) => tr!("{}  ·  sinal {signal}%", "{}  ·  signal {signal}%", net.name),
         (_, _) => format!("{}{speed}", net.name),
     };
     match net.level {
-        Level::Unknown => ("Verificando a rede", String::new()),
-        Level::Internet => ("Conectado à internet", through),
-        Level::Local => ("Sem internet", through),
-        Level::Login => ("Falta entrar na rede", format!("{through}. Abra o navegador")),
-        Level::Off => ("Desconectado", "Nenhum cabo nem Wi-Fi".into()),
+        Level::Unknown => (tr("Verificando a rede", "Checking the network"), String::new()),
+        Level::Internet => (tr("Conectado à internet", "Connected to the internet"), through),
+        Level::Local => (tr("Sem internet", "No internet"), through),
+        Level::Login => (tr("Falta entrar na rede", "The network wants a sign-in"), tr!("{through}. Abra o navegador", "{through}. Open the browser")),
+        Level::Off => (tr("Desconectado", "Disconnected"), tr("Nenhum cabo nem Wi-Fi", "No cable and no Wi-Fi").into()),
     }
 }
 
@@ -56,11 +57,11 @@ fn sign(what: &'static Icon, on: bool) -> El {
     if on { out.fill(accent()) } else { out.border(1.0, line()) }
 }
 
-fn card(key: &'static str) -> El {
+pub fn card(key: &'static str) -> El {
     at_once(col().key(key)).w_full().padding(12.0).gap(10.0).radius(radius() * 0.6).border(1.0, line())
 }
 
-fn head(what: &'static Icon, on: bool, title: &'static str, about: String, color: rune::Color) -> El {
+pub fn head(what: &'static Icon, on: bool, title: &'static str, about: String, color: rune::Color) -> El {
     let mut words = col().grow(1.0).min_w(0.0).gap(2.0).child(t(title, STRONG, color).truncate());
     if !about.is_empty() {
         words = words.child(t(about, SMALL, muted()).w_full().max_lines(2));
@@ -85,25 +86,25 @@ fn network(s: &Panel, x: &Snap) -> El {
     let (title, about) = says(net);
     let mut out = card("net").child(head(if net.by == By::Wifi { &WIFI } else { &GLOBE }, good, title, about, if trouble(net).is_some() { accent() } else { ink() }));
     if !matches!(net.level, Level::Off | Level::Unknown) {
-        let mut facts = col().w_full().child(fact("Agora", format!("↓ {}/s   ↑ {}/s", bar::rate(x.down), bar::rate(x.up))));
+        let mut facts = col().w_full().child(fact(tr("Agora", "Now"), format!("↓ {}/s   ↑ {}/s", bar::rate(x.down), bar::rate(x.up))));
         if let Some(q) = x.quality.filter(|_| good) {
-            let lost = if q.lost > 0 { format!("  ·  {}% perdido", q.lost) } else { String::new() };
-            facts = facts.child(fact("Qualidade", if q.lost == 100 { "sem resposta".into() } else { format!("{}  ·  {} ms{lost}", q.word(), q.wait) }));
+            let lost = if q.lost > 0 { tr!("  ·  {}% perdido", "  ·  {}% lost", q.lost) } else { String::new() };
+            facts = facts.child(fact(tr("Qualidade", "Quality"), if q.lost == 100 { tr("sem resposta", "no answer").into() } else { format!("{}  ·  {} ms{lost}", q.word(), q.wait) }));
         }
         if !net.ip.is_empty() {
-            facts = facts.child(fact("Endereço deste PC", net.ip.clone()));
+            facts = facts.child(fact(tr("Endereço deste PC", "Address of this PC"), net.ip.clone()));
         }
         // With the list of networks there is less room
         if !net.router.is_empty() && net.wifi.is_none() {
-            facts = facts.child(fact("Roteador", net.router.clone()));
+            facts = facts.child(fact(tr("Roteador", "Router"), net.router.clone()));
         }
         out = out.child(facts);
     }
     let page = if net.by == By::Wifi || net.level == Level::Off { "ms-settings:network" } else { "ms-settings:network-status" };
-    let mut buttons = row().gap(8.0).child(button("net-page", "Ajustes ↗", !good && net.level != Level::Unknown, web(page)));
+    let mut buttons = row().gap(8.0).child(button("net-page", tr("Ajustes ↗", "Settings ↗"), !good && net.level != Level::Unknown, web(page)));
     if !net.ip.is_empty() {
         let ip = net.ip.clone();
-        buttons = buttons.child(button("net-copy", if s.copied { "Copiado" } else { "Copiar endereço" }, false, move |s, _| {
+        buttons = buttons.child(button("net-copy", if s.copied { tr("Copiado", "Copied") } else { tr("Copiar endereço", "Copy address") }, false, move |s, _| {
             sys::copy(&ip);
             s.copied = true;
         }));
@@ -113,7 +114,7 @@ fn network(s: &Panel, x: &Snap) -> El {
 
 /// The top of a radio: its name goes to the settings of Windows, and the switch turns it on and off
 fn radio(what: &'static Icon, used: bool, name: &'static str, about: String, on: bool, page: &'static str, turn: fn(bool) -> Order) -> El {
-    let words = el().key(format!("page-{name}")).role("button").label(format!("Ajustes: {name}")).grow(1.0).min_w(0.0).on_press(web(page)).child(head(what, used, name, about, ink()));
+    let words = el().key(format!("page-{name}")).role("button").label(tr!("Ajustes: {name}", "Settings: {name}")).grow(1.0).min_w(0.0).on_press(web(page)).child(head(what, used, name, about, ink()));
     let turn = el().key(format!("turn-{name}")).role("switch").label(name).h(36.0).pl(8.0).center().hit().on_press(move |_: &mut Panel| net::tell(turn(!on))).child(switch(on));
     row().w_full().center_y().child(words).child(turn)
 }
@@ -123,7 +124,7 @@ const NETWORKS: usize = 3;
 
 fn found(n: usize, f: &Found) -> El {
     let saved = f.saved.clone().filter(|_| !f.current);
-    let state = if f.current { "conectada" } else if saved.is_some() { "salva" } else { "nova ↗" };
+    let state = if f.current { tr("conectada", "connected") } else if saved.is_some() { tr("salva", "saved") } else { tr("nova ↗", "new ↗") };
     at_once(row().key(format!("wifi-{n}"))).role("button").label(f.name.clone()).w_full().h(26.0).px(8.0).gap(8.0).center_y().radius(radius() * 0.4).hover_fill(hover())
         .on_press(move |_: &mut Panel, tx: &mut Tx| match &saved {
             Some(name) => net::tell(Order::Join(name.clone())),
@@ -141,10 +142,10 @@ fn found(n: usize, f: &Found) -> El {
 fn wifi(net: &Net) -> Option<El> {
     let w = net.wifi.as_ref()?;
     let about = match (w.on, w.found.iter().find(|f| f.current)) {
-        (false, _) => "Desligado".into(),
+        (false, _) => tr("Desligado", "Off").into(),
         (_, Some(f)) => f.name.clone(),
-        (_, None) if w.found.is_empty() => "Procurando redes".into(),
-        _ => "Escolha uma rede".into(),
+        (_, None) if w.found.is_empty() => tr("Procurando redes", "Looking for networks").into(),
+        _ => tr("Escolha uma rede", "Choose a network").into(),
     };
     let mut out = card("wifi").child(radio(&WIFI, w.on && net.by == By::Wifi, "Wi-Fi", about, w.on, "ms-settings:network-wifi", Order::Wifi));
     if !w.found.is_empty() {
@@ -158,20 +159,20 @@ fn bluetooth(net: &Net) -> Option<El> {
     let b = net.bluetooth.as_ref()?;
     let used: Vec<&str> = b.devices.iter().filter(|d| d.1).map(|d| d.0.as_str()).collect();
     let about = match (b.on, used.as_slice(), b.devices.len()) {
-        (false, ..) => "Desligado".into(),
-        (_, [], 0) => "Nenhum aparelho".into(),
-        (_, [], 1) => format!("{} não está conectado", b.devices[0].0),
-        (_, [], n) => format!("Nenhum dos {n} aparelhos conectado"),
+        (false, ..) => tr("Desligado", "Off").into(),
+        (_, [], 0) => tr("Nenhum aparelho", "No devices").into(),
+        (_, [], 1) => tr!("{} não está conectado", "{} is not connected", b.devices[0].0),
+        (_, [], n) => tr!("Nenhum dos {n} aparelhos conectado", "None of the {n} devices is connected"),
         (_, all, _) => all.join(", "),
     };
     Some(card("bluetooth").child(radio(&BLUETOOTH, !used.is_empty(), "Bluetooth", about, b.on, "ms-settings:bluetooth", Order::Bluetooth)))
 }
 
-fn tile(name: &'static str, on: bool, press: impl Fn(&mut Panel) + 'static) -> El {
-    let out = row().key(format!("tile-{name}")).role("switch").label(name).w(0.0).grow(1.0).h(40.0).px(12.0).gap(8.0).center_y().radius(radius() * 0.6).press_scale(0.97)
+fn tile(name: Tr, on: bool, press: impl Fn(&mut Panel) + 'static) -> El {
+    let out = row().key(format!("tile-{}", name.0)).role("switch").label(name.now()).w(0.0).grow(1.0).h(40.0).px(12.0).gap(8.0).center_y().radius(radius() * 0.6).press_scale(0.97)
         .on_press(move |s: &mut Panel| press(s))
         .child(t(name, SMALL, if on { bg() } else { muted() }).min_w(0.0).grow(1.0).truncate())
-        .child(t(if on { "sim" } else { "não" }, SMALL, if on { bg() } else { faint() }));
+        .child(t(if on { tr("sim", "on") } else { tr("não", "off") }, SMALL, if on { bg() } else { faint() }));
     at_once(if on { out.fill(accent()) } else { out.border(1.0, line()).hover_fill(hover()) })
 }
 
@@ -182,15 +183,15 @@ pub fn view(s: &Panel) -> El {
             .on_press(move |s: &mut Panel, tx: &mut Tx| panel::toggle(s, tx, kind)).child(icon(what, 15.0).color(muted()))
     };
     let minutes = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() } / 60_000;
-    let top = row().w_full().h(28.0).pl(4.0).gap(4.0).center_y().child(t(format!("Ligado há {}", lasts(minutes)), SMALL, faint()).grow(1.0))
-        .child(small("quick-settings", &SLIDERS, "Configuração", Kind::Settings)).child(small("quick-power", &POWER, "Energia", Kind::Power));
+    let top = row().w_full().h(28.0).pl(4.0).gap(4.0).center_y().child(t(tr!("Ligado há {}", "On for {}", lasts(minutes)), SMALL, faint()).grow(1.0))
+        .child(small("quick-settings", &SLIDERS, tr("Configuração", "Settings"), Kind::Settings)).child(small("quick-power", &POWER, tr("Energia", "Power"), Kind::Power));
     let sound = s.mixer.lines().into_iter().find(|l| l.key == ALL).map(|l| panel::volume(s, usize::MAX, &l));
     let own = |name, on: bool, of: fn(&mut Settings) -> &mut bool| tile(name, on, move |_| settings::change(|s| { let v = of(s); *v = !*v }));
-    let why = x.net.why.clone().map(|why| t(why, SMALL, accent()).w_full().max_lines(2));
+    let why = x.net.why.clone().map(|why| t(why.now(), SMALL, accent()).w_full().max_lines(2));
     let taskbar = s.hub.want_taskbar.load(Ordering::Relaxed);
     let tiles = col().w_full().gap(8.0)
-        .child(row().w_full().gap(8.0).child(own("Janelas", now.tiles, |s| &mut s.tiles)).child(own("Notificações", now.toasts, |s| &mut s.toasts)))
-        .child(row().w_full().gap(8.0).child(own("Esconder dock", now.dock.hide, |s| &mut s.dock.hide)).child(tile("Barra Windows", taskbar, |s| bar::toggle_taskbar(&s.hub))));
+        .child(row().w_full().gap(8.0).child(own(Tr("Janelas", "Windows"), now.tiles, |s| &mut s.tiles)).child(own(Tr("Notificações", "Notifications"), now.toasts, |s| &mut s.toasts)))
+        .child(row().w_full().gap(8.0).child(own(Tr("Esconder dock", "Hide dock"), now.dock.hide, |s| &mut s.dock.hide)).child(tile(Tr("Barra Windows", "Windows bar"), taskbar, |s| bar::toggle_taskbar(&s.hub))));
     at_once(col().key("quick")).w_full().padding(12.0).gap(10.0).child(top).child(network(s, &x)).children(wifi(&x.net)).children(bluetooth(&x.net)).children(why).children(sound).child(tiles)
 }
 
@@ -202,8 +203,8 @@ pub fn pretend(s: &mut Panel, level: Level) {
     let mut snap = (*s.hub.snap()).clone();
     snap.net = Net {
         level, by: By::Wifi, name: "Casa 5G".into(), speed: 866_000_000, signal: Some(72), ip: "192.168.0.23".into(), router: "192.168.0.1".into(),
-        bluetooth: Some(Bluetooth { on: true, devices: vec![("Fone JBL".into(), true), ("MX Master 3".into(), true), ("Teclado".into(), false)] }),
-        wifi: Some(Wifi { on: true, found: vec![found("Casa 5G", 72, true, true), found("Celular do trabalho", 88, true, false), found("Vizinho", 41, false, false), found("Padaria", 20, false, false)] }),
+        bluetooth: Some(Bluetooth { on: true, devices: vec![(tr("Fone JBL", "JBL headphones").into(), true), ("MX Master 3".into(), true), (tr("Teclado", "Keyboard").into(), false)] }),
+        wifi: Some(Wifi { on: true, found: vec![found("Casa 5G", 72, true, true), found(tr("Celular do trabalho", "Work phone"), 88, true, false), found(tr("Vizinho", "Neighbor"), 41, false, false), found(tr("Padaria", "Bakery"), 20, false, false)] }),
         why: None,
     };
     snap.quality = Some(crate::quality::Quality { wait: 86, shake: 9, lost: 8 });

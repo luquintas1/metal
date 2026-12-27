@@ -5,6 +5,7 @@
 //! The installer comes from the release, has to have the hash that GitHub tells for it, and runs
 //! without asking anything: it closes this Metal, puts the new one in its place and opens it again
 //! (`/REOPEN=1`, in `installer/metal.iss`).
+use crate::lang::Tr;
 use crate::net::{Level, Net};
 use crate::{local, settings, sys, yt};
 use rune::Waker;
@@ -55,7 +56,7 @@ pub enum State {
     Bringing(Release),
     Installing(Release),
     /// Why, and the one that was being installed
-    Failed(&'static str, Option<Release>),
+    Failed(Tr, Option<Release>),
 }
 
 impl State {
@@ -69,6 +70,9 @@ impl State {
 
 // ---- What there is ----
 
+pub const EARLY: Tr = Tr("a versão nova ainda não tem instalador", "the new version has no installer yet");
+pub const BROKEN: Tr = Tr("o arquivo baixado não confere", "the downloaded file isn't right");
+
 fn numbers(version: &str) -> Option<[u32; 3]> {
     let mut parts = version.split('.').map(|n| n.parse().ok());
     let out = [parts.next()??, parts.next()??, parts.next()??];
@@ -76,14 +80,14 @@ fn numbers(version: &str) -> Option<[u32; 3]> {
 }
 
 /// The version in the answer, when it is newer than `mine`. An error if the answer makes no sense
-fn read(answer: &Value, mine: &str) -> Result<Option<Release>, &'static str> {
-    const ODD: &str = "o GitHub respondeu algo estranho";
+fn read(answer: &Value, mine: &str) -> Result<Option<Release>, Tr> {
+    const ODD: Tr = Tr("o GitHub respondeu algo estranho", "GitHub answered something odd");
     let version = answer["tag_name"].as_str().and_then(|t| t.strip_prefix('v')).ok_or(ODD)?;
     if numbers(version).ok_or(ODD)? <= numbers(mine).ok_or(ODD)? {
         return Ok(None);
     }
     let name = format!("metal-{version}-setup.exe");
-    let file = answer["assets"].as_array().into_iter().flatten().find(|a| a["name"] == *name).ok_or("a versão nova ainda não tem instalador")?;
+    let file = answer["assets"].as_array().into_iter().flatten().find(|a| a["name"] == *name).ok_or(EARLY)?;
     let address = format!("{FILES}v{version}/{name}");
     let hash = file["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).filter(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())).ok_or(ODD)?;
     if file["browser_download_url"] != *address || file["size"].as_u64().is_none_or(|n| n > MOST) {
@@ -99,8 +103,8 @@ fn curl() -> std::process::Command {
     c
 }
 
-fn ask(mine: &str, seconds: u32) -> Result<Option<Release>, &'static str> {
-    const SILENT: &str = "o GitHub não respondeu";
+fn ask(mine: &str, seconds: u32) -> Result<Option<Release>, Tr> {
+    const SILENT: Tr = Tr("o GitHub não respondeu", "GitHub didn't answer");
     let out = curl().args(["--max-time", &seconds.to_string(), "-H", "Accept: application/vnd.github+json", "-H", "X-GitHub-Api-Version: 2022-11-28", LATEST])
         .stdout(Stdio::piped()).output().map_err(|_| SILENT)?;
     if !out.status.success() {
@@ -122,8 +126,8 @@ fn folder() -> PathBuf {
 }
 
 /// The installer, only if it is the one that GitHub has
-fn bring(r: &Release, dir: &Path, seconds: u32) -> Result<PathBuf, &'static str> {
-    const DISK: &str = "não deu para guardar o instalador";
+fn bring(r: &Release, dir: &Path, seconds: u32) -> Result<PathBuf, Tr> {
+    const DISK: Tr = Tr("não deu para guardar o instalador", "couldn't save the installer");
     std::fs::create_dir_all(dir).map_err(|_| DISK)?;
     let file = dir.join(format!("metal-{}-setup.exe", r.version));
     let good = || std::fs::read(&file).ok().and_then(|b| hash(&b)).as_deref() == Some(&r.hash);
@@ -133,11 +137,11 @@ fn bring(r: &Release, dir: &Path, seconds: u32) -> Result<PathBuf, &'static str>
     let done = curl().args(["--max-time", &seconds.to_string(), "--max-filesize", &MOST.to_string(), "-o"]).arg(&file).arg(&r.address).status();
     if !done.is_ok_and(|s| s.success()) {
         let _ = std::fs::remove_file(&file);
-        return Err("não deu para baixar");
+        return Err(Tr("não deu para baixar", "couldn't download it"));
     }
     if !good() {
         let _ = std::fs::remove_file(&file);
-        return Err("o arquivo baixado não confere");
+        return Err(BROKEN);
     }
     Ok(file)
 }
@@ -177,10 +181,10 @@ fn installer(setup: &Path, dir: &Path, r: &Release) -> std::io::Result<std::proc
         .raw_arg(format!("/DIR=\"{}\"", dir.display())).spawn()
 }
 
-const UNFINISHED: &str = "a instalação não terminou";
+const UNFINISHED: Tr = Tr("a instalação não terminou", "the installation didn't finish");
 
 /// The one to install now, if any. Without an answer it is the one that was brought before
-fn choose(answer: Result<Option<Release>, &'static str>, kept: Option<Release>) -> Option<Release> {
+fn choose(answer: Result<Option<Release>, Tr>, kept: Option<Release>) -> Option<Release> {
     answer.unwrap_or(kept)
 }
 
@@ -402,7 +406,7 @@ mod tests {
         assert_eq!(kept(&dir, "0.1.0"), Some(r.clone()));
         // Already in
         assert_eq!(kept(&dir, "0.2.0"), None);
-        assert_eq!(choose(Err("no internet"), Some(r.clone())), Some(r.clone()));
+        assert_eq!(choose(Err(BROKEN), Some(r.clone())), Some(r.clone()));
         // It was taken back, or there is one that is even newer
         assert_eq!(choose(Ok(None), Some(r.clone())), None);
         let newer = read(&answer("0.3.0"), "0.1.0").unwrap();
@@ -435,7 +439,7 @@ mod tests {
 
     #[test]
     fn the_bar_tells_when_it_is_here() {
-        for (state, tells) in [(State::Current, false), (State::Bringing(pretend()), false), (State::Ready(pretend()), true), (State::Failed("", Some(pretend())), true), (State::Failed("", None), false)] {
+        for (state, tells) in [(State::Current, false), (State::Bringing(pretend()), false), (State::Ready(pretend()), true), (State::Failed(BROKEN, Some(pretend())), true), (State::Failed(BROKEN, None), false)] {
             set(state);
             assert_eq!(news().is_some(), tells);
         }
@@ -454,7 +458,7 @@ mod tests {
         let file = bring(&found, &dir, 60).unwrap();
         println!("{found:?} {file:?}");
         assert_eq!(ask("999.0.0", 30), Ok(None));
-        assert_eq!(bring(&Release { hash: "0".repeat(64), ..found }, &dir, 60), Err("o arquivo baixado não confere"));
+        assert_eq!(bring(&Release { hash: "0".repeat(64), ..found }, &dir, 60), Err(BROKEN));
         assert!(!file.exists());
         std::fs::remove_dir_all(dir).unwrap();
     }

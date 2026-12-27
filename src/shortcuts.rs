@@ -1,5 +1,6 @@
 //! The page of `/config` with the shortcuts of the windows: what each one does, and its keys. A
 //! click on the keys waits for others. It changes `keys.txt` (`keys.rs`), as an editor would.
+use crate::lang::tr;
 use crate::keys::{self, Catch, Do, File, Line};
 use crate::look::*;
 use crate::panel::{Panel, button};
@@ -47,37 +48,39 @@ fn arrow(d: Dir) -> &'static str {
 /// What it does, in a few words
 fn says(what: &Do) -> String {
     match what {
-        Do::Focus(d) => format!("Foco {}", arrow(*d)),
-        Do::Move(d) => format!("Mover {}", arrow(*d)),
+        Do::Focus(d) => tr!("Foco {}", "Focus {}", arrow(*d)),
+        Do::Move(d) => tr!("Mover {}", "Move {}", arrow(*d)),
         Do::Monitor(d) => format!("Monitor {}", arrow(*d)),
-        Do::Width(by) => format!("Largura {by:+}%"),
-        Do::Height(by) => format!("Altura {by:+}%"),
+        Do::Width(by) => tr!("Largura {by:+}%", "Width {by:+}%"),
+        Do::Height(by) => tr!("Altura {by:+}%", "Height {by:+}%"),
         Do::Space(n) => format!("Workspace {}", n + 1),
-        Do::Send(n) => format!("Levar ao {}", n + 1),
+        Do::Send(n) => tr!("Levar ao {}", "Send to {}", n + 1),
         Do::Layout(l) => match l {
-            Layout::Fibonacci => "Formato fibonacci",
-            Layout::Main => "Formato principal",
-            Layout::Columns => "Formato colunas",
-            Layout::Rows => "Formato linhas",
-            Layout::Grid => "Formato grade",
+            Layout::Fibonacci => tr("Formato fibonacci", "Fibonacci layout"),
+            Layout::Main => tr("Formato principal", "Main layout"),
+            Layout::Columns => tr("Formato colunas", "Columns layout"),
+            Layout::Rows => tr("Formato linhas", "Rows layout"),
+            Layout::Grid => tr("Formato grade", "Grid layout"),
         }.into(),
-        Do::Next(1) => "Próximo workspace".into(),
-        Do::Next(_) => "Workspace anterior".into(),
-        Do::Last => "Último usado".into(),
-        Do::Toggle(State::Max) => "Maximizar".into(),
-        Do::Toggle(State::Full) => "Tela cheia".into(),
-        Do::Toggle(State::Float) => "Flutuar".into(),
-        Do::Toggle(State::Min) => "Minimizar".into(),
-        Do::Toggle(State::Tiled) => "Encaixar".into(),
-        Do::Cycle => "Ir às flutuantes".into(),
-        Do::Promote => "Ir ao maior espaço".into(),
-        Do::Close => "Fechar janela".into(),
-        Do::Pause => "Pausar atalhos".into(),
-        Do::Redraw => "Arrumar de novo".into(),
-        Do::Reload => "Reler o arquivo".into(),
-        Do::Mode(name) if name.is_empty() => "Sair do modo".into(),
-        Do::Mode(name) => format!("Modo {name}"),
-        Do::Off => "Desligar janelas".into(),
+        Do::Next(1) => tr("Próximo workspace", "Next workspace").into(),
+        Do::Next(_) => tr("Workspace anterior", "Previous workspace").into(),
+        Do::Last => tr("Último usado", "Last used").into(),
+        Do::Toggle(State::Max) => tr("Maximizar", "Maximize").into(),
+        Do::Toggle(State::Full) => tr("Tela cheia", "Full screen").into(),
+        Do::Toggle(State::Float) => tr("Flutuar", "Float").into(),
+        Do::Toggle(State::Min) => tr("Minimizar", "Minimize").into(),
+        Do::Toggle(State::Tiled) => tr("Encaixar", "Tile").into(),
+        Do::Cycle => tr("Ir às flutuantes", "Go to floating ones").into(),
+        Do::Promote => tr("Ir ao maior espaço", "Go to the largest space").into(),
+        Do::Close => tr("Fechar janela", "Close window").into(),
+        Do::Pause => tr("Pausar atalhos", "Pause shortcuts").into(),
+        Do::Redraw => tr("Arrumar de novo", "Arrange again").into(),
+        Do::Reload => tr("Reler o arquivo", "Read the file again").into(),
+        Do::Mode(name) if name.is_empty() => tr("Sair do modo", "Leave the mode").into(),
+        Do::Mode(name) => tr!("Modo {name}", "Mode {name}"),
+        Do::Off => tr("Desligar janelas", "Turn off windows").into(),
+        Do::Mic => tr("Silenciar o microfone", "Mute the microphone").into(),
+        Do::Shot => tr("Foto da tela", "Screenshot").into(),
         Do::Reach(_) => String::new(),
         Do::Run(line) => {
             let (program, args) = line.split_once(' ').unwrap_or((line, ""));
@@ -85,7 +88,7 @@ fn says(what: &Do) -> String {
             let program = program.strip_suffix(".exe").unwrap_or(program);
             // The profile says more than the terminal it opens in
             let args = args.strip_prefix("-p ").unwrap_or("").replace('"', "");
-            format!("Abrir {}", if args.is_empty() { program } else { &args })
+            tr!("Abrir {}", "Open {}", if args.is_empty() { program } else { &args })
         }
     }
 }
@@ -99,7 +102,7 @@ fn pretty(name: &str) -> String {
         "down" => "↓".into(),
         "enter" => "Enter".into(),
         "escape" => "Esc".into(),
-        "space" => "Espaço".into(),
+        "space" => tr("Espaço", "Space").into(),
         "comma" => ",".into(),
         "period" => ".".into(),
         "minus" => "-".into(),
@@ -116,14 +119,14 @@ fn pretty(name: &str) -> String {
 fn refused(mods: u32, code: u32) -> Option<&'static str> {
     let name = keys::name(mods, code);
     match name.as_deref() {
-        None => return Some("Essa tecla não serve"),
-        Some("alt+space") => return Some("Alt+Espaço é da busca"),
-        Some("alt+tab" | "alt+shift+tab" | "alt+escape" | "alt+shift+escape" | "alt+f4") => return Some("Esse é do Windows"),
+        None => return Some(tr("Essa tecla não serve", "That key won't do")),
+        Some("alt+space") => return Some(tr("Alt+Espaço é da busca", "Alt+Space is the search")),
+        Some("alt+tab" | "alt+shift+tab" | "alt+escape" | "alt+shift+escape" | "alt+f4") => return Some(tr("Esse é do Windows", "That one is Windows'")),
         _ => {}
     }
     // Every program would lose the key
     let free = mods & (MOD_ALT.0 | MOD_WIN.0) != 0 || (VK_F13.0 as u32..=VK_F24.0 as u32).contains(&code);
-    (!free).then_some("Junte Alt ou Win, para não tirar a tecla dos programas")
+    (!free).then_some(tr("Junte Alt ou Win, para não tirar a tecla dos programas", "Add Alt or Win, so programs don't lose the key"))
 }
 
 /// The only way out of a mode has to stay
@@ -153,7 +156,7 @@ fn heard(s: &mut Panel, mods: u32, code: u32, tx: &mut Tx) {
         return;
     }
     let l = &a.file.lines[a.line];
-    let no = if l.mode.is_empty() { refused(mods, code) } else { keys::name(mods, code).is_none().then_some("Essa tecla não serve") };
+    let no = if l.mode.is_empty() { refused(mods, code) } else { keys::name(mods, code).is_none().then_some(tr("Essa tecla não serve", "That key won't do")) };
     let (None, Some(new)) = (no, keys::name(mods, code)) else {
         let (line, name) = (a.line, a.name);
         // Asks for another one, and tells why
@@ -168,7 +171,7 @@ fn heard(s: &mut Panel, mods: u32, code: u32, tx: &mut Tx) {
     }
     let other = a.file.lines.iter().position(|o| o.mode == l.mode && o.names.iter().any(same));
     match other {
-        Some(o) if is_exit(&a.file.lines[o]) => s.keys.why = Some(format!("{} é a saída do modo", pretty(&new))),
+        Some(o) if is_exit(&a.file.lines[o]) => s.keys.why = Some(tr!("{} é a saída do modo", "{} is the way out of the mode", pretty(&new))),
         Some(o) => {
             (a.taken, a._catch) = (Some((o, new)), None);
             s.keys.asked = Some(a);
@@ -198,7 +201,7 @@ fn remove(s: &mut Panel, tx: &mut Tx) {
     let Some(a) = s.keys.asked.take() else { return };
     let l = &a.file.lines[a.line];
     if is_exit(l) {
-        s.keys.why = Some("Sem ela não dá para sair do modo".into());
+        s.keys.why = Some(tr("Sem ela não dá para sair do modo", "Without it there is no way out of the mode").into());
         return;
     }
     let names = l.names.iter().enumerate().filter(|n| Some(n.0) != a.name).map(|n| n.1.clone()).collect();
@@ -241,14 +244,14 @@ fn line_view(s: &Panel, i: usize, l: &Line) -> El {
 
 /// What to do now, always of the same height: the list does not move under the mouse
 fn foot(s: &Panel, f: &File) -> El {
-    let cancel = || button("keys-cancel", "Cancelar", false, |s, tx| { animate(tx); s.keys.close() });
+    let cancel = || button("keys-cancel", tr("Cancelar", "Cancel"), false, |s, tx| { animate(tx); s.keys.close() });
     let (text, color, buttons) = match &s.keys.asked {
         Some(a) => {
             let l = &a.file.lines[a.line];
             match &a.taken {
                 Some((o, new)) => {
-                    let text = format!("{} já é de \"{}\"", pretty(new), says(&a.file.lines[*o].what));
-                    let take = button("keys-take", "Trazer para cá", true, |s, tx| {
+                    let text = tr!("{} já é de \"{}\"", "{} is already \"{}\"", pretty(new), says(&a.file.lines[*o].what));
+                    let take = button("keys-take", tr("Trazer para cá", "Bring it here"), true, |s, tx| {
                         animate(tx);
                         if let Some(a) = s.keys.asked.take() && let Some((_, new)) = a.taken.clone() {
                             give(s, a, new);
@@ -259,19 +262,19 @@ fn foot(s: &Panel, f: &File) -> El {
                 None => {
                     let why = s.keys.why.clone();
                     let color = if why.is_some() { accent() } else { ink() };
-                    let text = why.unwrap_or_else(|| format!("{}: aperte as teclas", says(&l.what)));
-                    let drop = a.name.map(|_| button("keys-remove", "Tirar", false, remove));
+                    let text = why.unwrap_or_else(|| tr!("{}: aperte as teclas", "{}: press the keys", says(&l.what)));
+                    let drop = a.name.map(|_| button("keys-remove", tr("Tirar", "Remove"), false, remove));
                     (text, color, drop.into_iter().chain([cancel()]).collect())
                 }
             }
         }
         None => {
-            let wrong = f.wrong.map(|n| format!("A linha {n} do keys.txt não faz sentido"));
-            let off = (!settings::now().tiles).then(|| "Só valem com as janelas organizadas: aba Janelas".to_string());
+            let wrong = f.wrong.map(|n| tr!("A linha {n} do keys.txt não faz sentido", "Line {n} of keys.txt makes no sense"));
+            let off = (!settings::now().tiles).then(|| tr("Sem organizar as janelas (aba Janelas), só vale o da foto da tela", "While windows are not arranged (Windows tab), only the screenshot one works").to_string());
             let bad = s.keys.why.clone().or(wrong);
             let color = if bad.is_some() { accent() } else { faint() };
-            let text = bad.or(off).unwrap_or_else(|| "Clique nas teclas para trocar, no + para somar".into());
-            (text, color, vec![button("keys-file", "Abrir keys.txt", false, |_, _| sys::open(keys::path().to_string_lossy(), ""))])
+            let text = bad.or(off).unwrap_or_else(|| tr("Clique nas teclas para trocar, no + para somar", "Click the keys to change them, or the + to add more").into());
+            (text, color, vec![button("keys-file", tr("Abrir keys.txt", "Open keys.txt"), false, |_, _| sys::open(keys::path().to_string_lossy(), ""))])
         }
     };
     at_once(col().key("keys-foot")).w_full().h(84.0).px(12.0).pt(8.0).gap(8.0)
@@ -287,7 +290,7 @@ pub fn view(s: &Panel) -> El {
     let last = all.len().saturating_sub(LINES);
     let first = s.keys.first.min(last);
     let one = |item: &Item| match item {
-        Item::Mode(name) => at_once(row().key(format!("mode-{name}"))).w_full().h(HIGH).px(12.0).center_y().child(t(format!("no modo {name}"), SMALL, faint())),
+        Item::Mode(name) => at_once(row().key(format!("mode-{name}"))).w_full().h(HIGH).px(12.0).center_y().child(t(tr!("no modo {name}", "in the {name} mode"), SMALL, faint())),
         Item::Line(i, l) => line_view(s, *i, l),
     };
     let list = all.iter().skip(first).take(LINES).map(one).collect::<Vec<_>>();
@@ -360,6 +363,15 @@ pub mod tests {
 
     #[test]
     fn everything_has_a_name() {
+        let run = || says(&Do::Run(r"%X%\a\rust-explorer.exe --new-window".into()));
+        named();
+        assert_eq!(run(), "Abrir rust-explorer");
+        settings::change(|s| s.language = 2);
+        named();
+        assert_eq!(run(), "Open rust-explorer");
+    }
+
+    fn named() {
         let f = keys::now();
         let mut all: Vec<_> = f.lines.iter().map(|l| (&l.mode, says(&l.what))).collect();
         assert!(all.iter().all(|a| !a.1.is_empty() && a.1.chars().count() <= 24), "{all:?}");
@@ -368,7 +380,6 @@ pub mod tests {
         all.dedup();
         assert_eq!(all.len(), n);
         assert_eq!(pretty("alt+shift+left"), "Alt+Shift+←");
-        assert_eq!(says(&Do::Run(r"%X%\a\rust-explorer.exe --new-window".into())), "Abrir rust-explorer");
         assert_eq!(items(&f).len(), n + 1);
     }
 }

@@ -2,7 +2,7 @@
 use crate::hub::{DockApp, Hub, Snap, Window, Wm};
 use crate::search::{self, Action, Index, Item};
 use crate::pins::{self, Pins};
-use crate::{net, open, sys, system, taskbar, wm};
+use crate::{net, nvim, open, sys, system, taskbar, wm};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -128,9 +128,11 @@ pub fn index() -> SharedIndex {
         sys::init_com();
         // Programs are ready first, files take a few seconds
         let apps = || search::load_apps().unwrap_or_default();
-        *out.write().unwrap() = Arc::new(Index { apps: apps(), settings: system::load(), files: vec![] });
+        *out.write().unwrap() = Arc::new(Index { apps: apps(), settings: system::load(), ..Default::default() });
         loop {
-            let next = Index { files: search::load_files(&crate::home()), apps: apps(), settings: system::load() };
+            let (files, mut projects) = search::load_files(&crate::home());
+            nvim::by_use(&mut projects);
+            let next = Index { files, projects, apps: apps(), settings: system::load() };
             *out.write().unwrap() = Arc::new(next);
             std::thread::sleep(Duration::from_secs(600));
         }
@@ -166,8 +168,11 @@ impl Cover {
             self.full = full;
         }
         let game = sys::game(front);
-        if std::mem::replace(&mut self.game, game) != game && let Some(tell) = hub.game.lock().unwrap().as_ref() {
-            let _ = tell.send(game);
+        if std::mem::replace(&mut self.game, game) != game {
+            crate::shot::game(game);
+            if let Some(tell) = hub.game.lock().unwrap().as_ref() {
+                let _ = tell.send(game);
+            }
         }
     }
 }

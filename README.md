@@ -1,3 +1,5 @@
+**Português** · [English](README.en.md)
+
 # Metal
 
 Uma área de trabalho nova para o Windows, em um programa só: barra no topo, dock, busca, notificações e janelas que se organizam sozinhas.
@@ -5,11 +7,10 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 
 ![A barra, a configuração, a casinha do coelhinho e o painel rápido](docs/metal.png)
 
-> **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
-> notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
-> taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them.
-> To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
+> **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program: top bar, dock, search, notifications,
+> quick settings and automatic window tiling. No telemetry. The interface is in English and in Portuguese, and so is this page: [README.en.md](README.en.md).
+
+A interface toda está em português e em inglês. O metal começa no idioma do Windows, e dá para escolher outro no `/config`, **Geral**, **Idioma / Language**. Muda na hora.
 
 ## Instalar
 
@@ -38,6 +39,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 
 - `/yt` toca no [mpv](https://mpv.io) com o [yt-dlp](https://github.com/yt-dlp/yt-dlp), se estiverem no `PATH` ou em `%USERPROFILE%\tools`. Sem eles, o vídeo abre no navegador
 - `/stremio` também toca no mpv. Os vídeos por torrent precisam do [Stremio](https://www.stremio.com) instalado: o metal usa o servidor dele, sem abrir a janela
+- `/nvim` precisa do [Neovim](https://neovim.io) e do [Neovide](https://neovide.dev), no `PATH` ou em `%USERPROFILE%\tools`. Sem o Neovide, o comando não aparece
 - `/sp`, do Spotify, usa um tocador à parte que ainda não é publicado. Sem ele, os comandos e a aba do Spotify não aparecem
 
 ## O que tem
@@ -46,23 +48,30 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | --- | --- |
 | `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, configurações do Windows, arquivos, contas e `/comandos` |
 | `gerenciador de tarefas` no spotlight | Abre as ferramentas, as páginas das Configurações e o Painel de Controle do Windows. Vale o nome em português ou em inglês, em qualquer idioma do Windows, e também o que se quer mudar: `resolução`, `modo escuro`, `desinstalar`, `regedit` |
+| `10 pol em cm` no spotlight | Converte medidas, moedas e horários, e `Enter` copia o resultado. Veja [Conversões](#conversões) |
+| `Alt-Espaço` e depois `Alt-4` | O histórico do que você copiou: textos, imagens e arquivos. `Enter` cola na janela em que você estava. Veja [Área de transferência](#área-de-transferência) |
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
-| `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
+| `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português (em inglês, com o metal em inglês). `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
+| `/nvim metal` no spotlight | Abre um projeto no Neovim, pelo [Neovide](https://neovide.dev). Os projetos são as pastas com `.git`, e as mexidas por último vêm antes. Também acha as outras pastas pelo nome |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
-| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/processos` no spotlight | Lista os programas abertos, com o processador e a memória de cada um. O que vem depois filtra: `/processos chrome`. `Enter` duas vezes fecha. Veja [Processos](#processos) |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o idioma, o que o metal mostra, se mede a internet, se guarda o que é copiado, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `Alt-Shift-s` | Foto da tela. Ela congela em todos os monitores: arraste para uma área, clique para a janela embaixo do mouse, ou `Enter` (ou espaço) para o monitor inteiro. Ao soltar já está copiada. Uma lupa mostra o tamanho e a borda exata. `Esc` ou o botão direito cancela. Um clique no aviso que aparece salva na pasta Capturas de Tela, das suas Imagens, e abre. Vale também sem organizar as janelas. Para trocar as teclas: `/config`, **Atalhos** |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
 | O giroscópio, ao lado da hora | Em 3D: o anel de fora acende com os minutos, o de dentro com as horas |
 | Ilha, no relógio | Cresce com a música (capa, tempo e nome), o volume, o timer e o que acabou de mudar. Com o mouse em cima, ou um clique, abre o player, o calendário e o timer. Desliga no `/config` |
+| Letra da música | O balão ao lado do nome da música, na ilha aberta, mostra a letra embaixo do player. A linha de agora fica no meio e anda com a música. A roda do mouse lê adiante, e um pouco depois ela volta. Um clique em uma linha leva a música até ela, se o player deixar. Quando não se sabe o tempo de cada linha, mostra a letra parada, e avisa. Desliga no `/config`, **Geral**, **Letras das músicas** |
 | Notificações | As de todos os programas aparecem embaixo da barra, à direita, no lugar das do Windows. Clique: vai até o programa. `×`: dispensa. Com o mouse em cima, esperam. Os botões delas e as antigas ficam no `Win-A`. Desliga no `/config` |
 | Números | Workspaces |
-| Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando |
+| Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando. Clique no do processador ou no da memória: abre os [processos](#processos), do que mais usa para o que menos usa |
 | Ilha da rede e do volume | Ícone, barra e números de cada um. Os da rede são o tempo de resposta e o que está baixando (`↓`) e enviando (`↑`) por segundo |
 | Globo `23ms` | A qualidade da internet. O número é o tempo de resposta, e a barra junta isso com o quanto ele varia e o que se perde no caminho. Mede a cada 5 segundos, com um `ping` para 1.1.1.1. Se nada volta, vira `caiu`. Onde a rede não deixa medir, ou com a medição desligada no `/config`, aparece `ok`. Sem internet, vira `SEM INTERNET`, `DESCONECTADO` ou `ENTRAR NA REDE` (quando a rede pede login no navegador). Clique, ou `/rede` no spotlight: abre o [painel rápido](#painel-rápido) |
 | Volume | Clique: mixer, com o volume de cada programa. Roda do mouse: volume. Botão direito: mudo |
+| Microfone e câmera | Só aparecem enquanto algum programa usa um deles, com o nome dele. Clique no microfone: silencia, e o ícone fica riscado; outro clique liga de novo. Clique na câmera ou no nome: abre o painel com [quem está usando](#microfone-e-câmera). Desliga no `/config`, **Geral** |
 | `⏻` | Bloquear, suspender, sair da conta, reiniciar ou desligar. O que fecha programas pede de novo |
 | O coelhinho de metal líquido | Passeia pela barra e dorme, também quando o computador está muito ocupado. Vem até o mouse, e com um clique pula de alegria. Precisa de cuidados: um balão mostra do quê. Botão direito, ou `/coelho` no spotlight: abre a [casinha](#coelhinho) |
 | `▴` | Mostra a barra do Windows, com os ícones perto do relógio |
@@ -90,6 +99,8 @@ Para sair, `/sair` no spotlight. A barra do Windows volta sozinha, também se o 
 & "$env:LOCALAPPDATA\Programs\Metal\metal.exe" --restore
 ```
 
+Os comandos valem com os nomes dos dois idiomas, qualquer que seja o da interface: `/processos` e `/processes`, `/sair` e `/quit`. A lista mostra os do seu.
+
 ## Jogos e tela cheia
 
 Com um jogo, um vídeo ou um slide em tela cheia, a barra, o dock, a ilha e as notificações somem daquele monitor, e voltam quando ele fecha ou sai da
@@ -106,6 +117,55 @@ em tela cheia, os atalhos continuam valendo.
 - O volume, e os interruptores: janelas, notificações, esconder o dock e a barra do Windows
 
 Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
+
+## Microfone e câmera
+
+O Windows anota quando cada programa começa e para de usar os dois, e o metal lê isso. No painel, um clique em um programa vai até a janela dele.
+
+- **Silenciar** vale para todos os microfones ligados ao computador, porque um programa pode usar qualquer um. Um fone que chega depois também fica mudo.
+  Ao ligar de novo, volta só o que o metal silenciou: o que já estava mudo continua
+- Se você liga um microfone por outro lugar, o metal acompanha e não silencia de novo. Só mostra mudo quando todos estão
+- O mudo é do Windows, e continua se o metal fechar. Enquanto for do metal, o aviso fica na barra mesmo desligado no `/config`. Ao remover o metal, o microfone volta. Programas de música que falam direto com a placa (ASIO, modo exclusivo) podem não obedecer
+- **A câmera não tem botão de desligar.** O Windows não tem um: a permissão só é vista quando o programa abre a câmera, e programas de fora da loja podem passar por cima dela. Para desligar, use o programa. O painel leva até ele e às permissões do Windows
+- Para ter um atalho: no `/config`, **Atalhos**, clique no `+` de **Silenciar o microfone**. Ele vem sem teclas, e quem já tinha um `keys.txt` precisa pôr nele uma linha, como `alt+n = mic`. Como os outros, só vale com o metal organizando as janelas. Sem ninguém usando o microfone, a barra mostra por 3 segundos como ele ficou
+
+## Processos
+
+Quanto cada programa aberto usa, em um painel que abre com um clique no anel do processador ou no da memória. `/processos` no spotlight mostra a mesma lista e filtra.
+
+- Uma linha por programa: os vários processos de um navegador contam juntos. Os sem janela aparecem mais apagados
+- **Processador**: a parte do computador todo que ele usou no último segundo, como no Gerenciador de Tarefas. O total de cima é o do anel
+- **Memória**: a que é só dele (o conjunto de trabalho particular), o mesmo número do Gerenciador de Tarefas. A soma não dá o total do anel, que inclui o que os programas dividem e o que é do próprio Windows
+- **Fechar** (`×` ou `Delete`) pede às janelas dele que fechem, e ele ainda pode perguntar se é para salvar. Com várias janelas, pede de novo. Se continuar aberto, ou se não tiver janela, dá para forçar: pede de novo, e perde o que não foi salvo
+- Não dá para encerrar o metal, os serviços e o que o Windows precisa para funcionar. Programas abertos como administrador o Windows não deixa, e a linha diz isso
+- Enquanto o mouse está na lista, ou um programa está escolhido, ninguém muda de lugar. Os que fecham ficam apagados até você soltar
+
+Pelo teclado: `↑↓` escolhe, `Enter` vai até a janela dele, `Delete` fecha, `←→` troca a ordem. Só mede com a lista aberta, uma vez por segundo.
+
+## Conversões
+
+No spotlight, com `em`, `para`, `in` ou `to`, em português ou em inglês, com ou sem acento. A resposta é a primeira linha.
+
+- **Medidas**: `180 lb em kg`, `72 f em c`, `100 km/h em mph`, `1h30 em min`, `1/2 pol em mm`. Comprimento, peso, volume, área, velocidade, tempo, temperatura, energia, potência, pressão e dados. Sem internet
+- **Dados**: KB, MB e GB vão de 1000 em 1000. Para contar de 1024 em 1024, como o Windows faz, use KiB, MiB e GiB. A linha diz qual foi usado. Galão, xícara (`cup`) e onça líquida são os dos Estados Unidos
+- **Moedas**: `50 usd em brl`, `R$ 100 em dólar`, `€20 em reais`, `5 mil reais em euros`. A linha mostra o dia da cotação. Ela é uma referência dos bancos centrais, não o preço de um banco ou cartão. Sem internet, vale a última guardada
+- **Horários**: `15h em tóquio`, `9:30 ny em lisboa`, `agora em londres`. O horário de verão é o do dia de hoje, pelos dados do Windows, e a linha avisa se lá já é outro dia
+- Sem dizer para o quê, `50 usd` vai para a moeda da região do Windows, `180 lb` para kg e `9:30 ny` para a hora daqui
+- `1.500` é mil e quinhentos ou um e meio conforme o formato de números do Windows. Na dúvida, a linha mostra o que foi entendido
+
+## Área de transferência
+
+`Alt-Espaço` e `Alt-4` mostram o que foi copiado desde que o metal abriu, do mais novo para o mais antigo, com o programa de onde veio e há quanto tempo.
+Com o spotlight fechado, `Alt-4` continua indo ao workspace 4.
+
+- Digite para filtrar, sem precisar de acentos. O nome do programa também vale
+- `Enter` ou um clique: cola na janela em que você estava. Se ela não deixa, como as de administrador, só copia, e o rodapé diz `copiar` em vez de `colar`
+- `Ctrl-P`: fixa ou desafixa. `Delete`: apaga do histórico. `Ctrl-Shift-Delete` duas vezes, ou **limpar tudo**: apaga todos, menos os fixados
+- `Esc`, ou `Alt-4` de novo: volta à busca
+
+Tudo fica só na memória, nunca no disco, e some quando o metal fecha, também os fixados. O que os gerenciadores de senhas marcam como secreto não entra.
+Cabem 100 itens e 64 MB, com até 30 fixados; os mais antigos saem primeiro. Textos acima de 4 MB e imagens grandes demais (80 MB sem compressão) ficam de fora.
+De um texto volta só o texto, sem a formatação. Para desligar, e esquecer tudo: `/config`, **Geral**, **Histórico do que é copiado**.
 
 ## Stremio
 
@@ -159,6 +219,7 @@ o metal passa na frente enquanto está aberto.
 
 - O atalho do formato que já está em uso volta os tamanhos ao normal. Para trocar quem está em cada lugar: `Alt-Shift` e as setas, ou o mouse
 - `Alt-g` leva a janela em uso para o maior espaço
+- `Alt-Shift-s` agora é a [foto da tela](#o-que-tem), e levar o workspace ao monitor de baixo passou para `Alt-Shift-x`. Quem já tinha um `keys.txt` recebe isso nele, uma vez só, e apenas se não tinha mudado essa linha. Se `Alt-Shift-s` já era de outra coisa, continua sendo, e a foto fica sem teclas no `/config`
 - Quem já tinha um `keys.txt` precisa copiar para ele as linhas `layout` e `promote` do [novo](src/keys.txt)
 - Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
 - Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
@@ -174,10 +235,14 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
-- O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
+- Com a letra aberta na ilha, o título, o artista, o álbum e a duração da música vão para o [LRCLIB](https://lrclib.net), que guarda as letras. Só ouvir não manda nada. As letras ficam na memória, e somem quando o metal fecha. Para desligar: `/config`, **Geral**, **Letras das músicas**
+- O que você busca com `/yt` vai para o YouTube, com o idioma do metal (português e Brasil, ou inglês e Estados Unidos), e com `/sp` para o Spotify. Só quando você usa
+- Ao digitar uma conversão de moeda, um pedido da tabela de cotações ao [frankfurter.dev](https://frankfurter.dev), no máximo a cada 6 horas. É sempre o mesmo pedido, da tabela toda: nem o valor nem as moedas saem daqui. A última fica em `%LOCALAPPDATA%\Metal\rates.json`
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
-Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
+Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum. Quem usa o microfone e a câmera também: o metal
+não abre nenhum dos dois, e só guarda, em `%LOCALAPPDATA%\Metal\mic.json`, quais microfones ele silenciou.
+As fotos da tela vão só para a área de transferência, e para um arquivo se você clicar em salvar. O histórico do Windows (`Win-V`), se estiver ligado, guarda e pode sincronizar o que se copia.
 
 ## Code signing policy
 
@@ -208,6 +273,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 
 ## Código
 
+- `src/lang.rs`: os dois idiomas. Cada texto tem os dois lado a lado, onde é usado: `tr("agora", "now")`
 - `src/tree.rs`: onde fica cada janela, sem saber nada do Windows. `src/tiler.rs`: leva isso para as janelas de verdade
 - `src/keys.rs`: os atalhos, o `keys.txt` e a espera por uma tecla. `src/shortcuts.rs`: a aba deles no `/config`
 - `src/worker.rs`: observa o computador e publica um retrato (`src/hub.rs`) que as janelas leem
@@ -216,13 +282,17 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/bar.rs`, `src/dock.rs`, `src/spot.rs`: o que aparece. `src/gauge.rs`, `src/gauge.wgsl`, `src/meter.wgsl`, `src/dial.wgsl`: os anéis, as barrinhas e o giroscópio da barra. `src/logo.rs`, `src/logo.wgsl`: a logo. `src/studio.wgsl`: o que ela e o giroscópio usam juntos. `src/look.rs`: cores e letras
 - `src/place.rs`: onde ficam a barra e o dock, e o que sobra para as janelas. `src/tile.rs`: os ícones do dock, todos com o mesmo formato
 - `src/island.rs`: a ilha, em uma janela por cima da barra. `src/live.rs`: o que ela conta, com o volume. `src/media.rs`: o que toca, de qualquer programa que fale com o Windows. `src/timer.rs`: o timer
+- `src/lyrics.rs`: a letra da música, do LRCLIB: o que perguntar, qual resposta serve e o tempo de cada linha. `src/verses.rs`: como ela aparece na ilha
 - `src/toasts.rs`: as notificações, e como o Windows fica quieto: o Assistente de Foco vai para "Somente alarmes" enquanto o metal está aberto. Quem já usa o Assistente de Foco continua sem ver nenhuma
+- `src/shot.rs`: a foto da tela, do atalho ao arquivo. `src/still.rs`: a tela congelada, com a escolha e a lupa. São janelas simples do Windows, sem o Rune, para abrir na hora
 - `src/menu.rs`: o menu do botão direito no dock. `src/pins.rs`: o que foi fixado ou tirado por ele
 - `src/yt.rs`: a busca do YouTube, as miniaturas e o mpv
 - `src/sp.rs`: a busca do Spotify. Quem toca é outro programa, o `sp.exe`
 - `src/system.rs`: a lista das configurações e ferramentas do Windows que o spotlight conhece
 - `src/stremio.rs`: os filmes, os addons e o servidor do Stremio
 - `src/net.rs`: a internet, o Wi-Fi e o Bluetooth. `src/radios.rs`: o que liga e desliga os dois. `src/quick.rs`: o painel rápido
+- `src/privacy.rs`: quem usa o microfone e a câmera, o aviso na barra, o painel e o mudo
+- `src/procs.rs`: mede os programas abertos, em uma pergunta só ao Windows, e fecha ou encerra um. `src/tasks.rs`: a lista deles, no painel e no spotlight
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
 - `src/themes.rs`: os temas, e a cor da barra. `src/frost.rs`: o vidro do Frosted
@@ -232,14 +302,19 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/pet.rs`: o que o coelhinho precisa, e o que o tempo e os cuidados mudam. `src/care.rs`: a casinha. `src/hop.rs`: o jogo
 - `src/corners.rs`, `src/frames.rs`: os cantos redondos e a borda da janela em foco
 - `src/metal.rs`: o metal líquido. Só se move por uns segundos, quando algo acontece ou o mouse passa em cima
+- `src/clip.rs`: o histórico do que é copiado. `cargo test copies_for_real -- --ignored` o testa com uma área de transferência só dele, sem tocar na sua
 - `src/search.rs`, `src/open.rs`, `src/calc.rs`: o que a busca encontra, e a calculadora
+- `src/convert.rs`: as conversões do spotlight. `src/rates.rs`: as moedas e as cotações. `src/zones.rs`: as cidades e a hora em cada uma
 
-Para ver sem abrir janelas, com dados de exemplo:
+Para ver sem abrir janelas, com dados de exemplo. `$env:METAL_LANGUAGE = "en"` antes mostra em inglês (`pt`, em português), e sem ela vale o dos ajustes:
 
     cargo run -- --window bar-0 --size 1920x32 --snap barra.png
     cargo run -- --window bar-0 --scene notebook --size 1920x32 --snap barra-notebook.png
+    cargo run -- --window spot --scene conversao --snap conversao.png
+    cargo run -- --window spot --scene conversao-dados --snap conversao-dados.png
     cargo run -- --window spot --scene youtube --snap youtube.png
     cargo run -- --window spot --scene stremio --snap stremio.png
+    cargo run -- --window spot --scene copiar --snap copiar.png
     cargo run -- --window panel --scene mixer --snap mixer.png
     cargo run -- --window panel --scene config --snap config.png
     cargo run -- --window panel --scene janelas --snap config-janelas.png
@@ -251,13 +326,30 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window panel --scene rapido --snap rapido.png
     cargo run -- --window panel --scene rapido-sem --snap rapido-wifi.png
     cargo run -- --window panel --scene rapido-notebook --snap rapido-notebook.png
+    cargo run -- --window panel --scene processos --snap processos.png
+    cargo run -- --window panel --scene processos-memoria --snap processos-memoria.png
+    cargo run -- --window spot --scene processos --snap processos-busca.png
     cargo run -- --window panel --scene coelho --snap casinha.png
     cargo run -- --window panel --scene coelho-jogo --snap jogo.png
     cargo run -- --window bar-0 --scene coelho --size 1920x32 --snap barra-coelho.png
+    cargo run -- --window bar-0 --scene privacidade --size 1920x32 --snap barra-privacidade.png
+    cargo run -- --window bar-0 --scene privacidade-mudo --size 1920x32 --snap barra-mudo.png
+    cargo run -- --window panel --scene privacidade --snap privacidade.png
     cargo run -- --window menu --scene janelas --snap menu.png
     cargo run -- --window island-0 --scene aberta --snap ilha.png
+    cargo run -- --window island-0 --scene letra --snap letra.png
+    cargo run -- --window island-0 --scene letra-sem-tempo --snap letra-parada.png
+    cargo run -- --window island-0 --scene letra-nenhuma --snap sem-letra.png
     cargo run -- --window toasts --scene cheia --snap notificacoes.png
+    cargo run -- --window toasts --scene foto --snap foto-aviso.png
+    cargo run -- --shot foto.png arrastar
+    cargo run -- --shot foto-clara.png janela Claro
+    cargo run -- --shot foto-dois-monitores.png dois
     cargo run -- --window bunny --snap coelho.png
+
+Para medir a foto da tela neste computador, sem mostrar, guardar ou copiar nada:
+
+    cargo test how_long -- --ignored --nocapture
 
 Para testar as janelas com algumas só dele, sem fechar o metal em uso. Espera 45 segundos sem ninguém no computador, e para se alguém voltar:
 
