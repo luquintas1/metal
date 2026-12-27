@@ -143,7 +143,8 @@ o metal passa na frente enquanto está aberto.
   | `Win-Alt-5` | **Grade** |
 
 - O atalho do formato que já está em uso volta os tamanhos ao normal. Para trocar quem está em cada lugar: `Alt-Shift` e as setas, ou o mouse
-- Quem já tinha um `keys.txt` precisa copiar para ele as linhas `layout` do [novo](src/keys.txt)
+- `Alt-g` leva a janela em uso para o maior espaço
+- Quem já tinha um `keys.txt` precisa copiar para ele as linhas `layout` e `promote` do [novo](src/keys.txt)
 - Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
 - Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
 - Janelas de tamanho fixo, como o cliente do League of Legends, flutuam no tamanho delas, e nenhum atalho muda isso. As que nascem em tela cheia ficam assim

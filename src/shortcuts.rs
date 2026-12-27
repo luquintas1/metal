@@ -70,6 +70,7 @@ fn says(what: &Do) -> String {
         Do::Toggle(State::Min) => "Minimizar".into(),
         Do::Toggle(State::Tiled) => "Encaixar".into(),
         Do::Cycle => "Ir às flutuantes".into(),
+        Do::Promote => "Ir ao maior espaço".into(),
         Do::Close => "Fechar janela".into(),
         Do::Pause => "Pausar atalhos".into(),
         Do::Redraw => "Arrumar de novo".into(),

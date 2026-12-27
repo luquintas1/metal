@@ -10,6 +10,7 @@
 #   next, previous, last  outros workspaces
 #   max, full, float, min liga e desliga
 #   cycle                 entre as flutuantes e as outras
+#   promote               leva a janela em uso ao maior espaço
 #   close, pause, redraw, reload
 #   mode NOME             só as teclas de [NOME] valem, até `mode`
 #   off                   para de cuidar das janelas (`/janelas` liga de novo)
@@ -36,6 +37,7 @@ alt+f = full
 alt+shift+space = float
 alt+m = min
 alt+c = cycle
+alt+g = promote
 alt+shift+q = close
 
 alt+s = next

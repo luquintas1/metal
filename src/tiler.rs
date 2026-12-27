@@ -520,6 +520,7 @@ impl Tiler {
             Do::Last => w.go_back(),
             Do::Toggle(s) => w.toggle(s),
             Do::Cycle => w.cycle(),
+            Do::Promote => w.promote(),
             Do::Reach(id) => if w.has(id) {
                 if w.state(id) == Some(State::Min) { w.back(id) }
                 w.focus(id);

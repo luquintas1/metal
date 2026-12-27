@@ -607,6 +607,16 @@ impl World {
         }
     }
 
+    /// The window in use changes places with the biggest one. Among equals the first counts, so that
+    /// it stays when it is already there
+    pub fn promote(&mut self) {
+        let Some(id) = self.focused else { return };
+        let tiles = self.tiles(self.current());
+        if !tiles.iter().any(|t| t.0 == id) { return }
+        let Some(biggest) = tiles.iter().rev().max_by_key(|t| t.1.w * t.1.h) else { return };
+        self.swap(id, biggest.0);
+    }
+
     /// The whole workspace goes to the monitor beside, and the one there comes to this
     pub fn carry_space(&mut self, dir: Dir) {
         let all = self.screens[self.at].all;
@@ -1024,6 +1034,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn promote_takes_the_biggest_place() {
+        let mut w = three();
+        let (big, small) = (w.tile(1), w.tile(3));
+        w.promote();
+        assert_eq!((w.tile(3), w.tile(1)), (big, small));
+    }
+
+    #[test]
+    fn promote_leaves_floating_ones_alone() {
+        let mut w = three();
+        let big = w.tile(1);
+        w.open(9, State::Float, Rect::new(100, 100, 400, 300), None);
+        w.focus(9);
+        w.promote();
+        assert_eq!(w.tile(1), big);
+    }
+
+    #[test]
+    fn promote_among_equals_goes_to_the_first() {
+        let mut w = world();
+        (1..=2).for_each(|id| open(&mut w, id));
+        let (one, two) = (w.tile(1), w.tile(2));
+        for _ in 0..2 {
+            w.promote();
+            assert_eq!((w.tile(2), w.tile(1)), (one, two));
+        }
+    }
+
     /// Many things in any order: it always makes sense, and no window is ever over another
     #[test]
     fn anything_can_happen() {
@@ -1036,7 +1075,7 @@ mod tests {
             let ids = w.ids();
             let any = ids.get(r % ids.len().max(1)).copied().unwrap_or(0);
             let dir = [Dir::Left, Dir::Right, Dir::Up, Dir::Down][r % 4];
-            match seed % 18 {
+            match seed % 19 {
                 0 | 1 if ids.len() < 14 => { open(&mut w, next); next += 1 }
                 2 => w.close(any),
                 3 => w.focus(any),
@@ -1053,6 +1092,7 @@ mod tests {
                 14 => w.set(any, STATES[r % 5]),
                 15 => w.go_back(),
                 16 => w.arrange(Layout::ALL[r % 5].1),
+                17 => w.promote(),
                 _ => {}
             }
             assert!(w.sound(), "step {step}: {w:?}");
