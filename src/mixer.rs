@@ -166,7 +166,7 @@ fn sessions(device: &IMMDevice) -> windows::core::Result<Vec<(String, String, IS
     Ok(out)
 }
 
-fn path_of(pid: u32) -> String {
+pub fn path_of(pid: u32) -> String {
     let (mut path, mut n) = ([0u16; 1024], 1024);
     unsafe {
         let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return String::new() };

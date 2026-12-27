@@ -41,6 +41,7 @@ mod pet;
 mod pins;
 mod place;
 mod privacy;
+mod procs;
 mod quality;
 mod quick;
 mod radios;
@@ -56,6 +57,7 @@ mod stremio;
 mod sys;
 mod system;
 mod taskbar;
+mod tasks;
 mod themes;
 mod timer;
 mod toasts;
@@ -348,6 +350,10 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("privacidade-mudo", |s| { s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, false) }),
             #[cfg(debug_assertions)]
             ("privacidade-claro", |s| { settings::change(|s| s.theme = themes::find("Claro").unwrap()); s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, true) }),
+            #[cfg(debug_assertions)]
+            ("processos", |s| tasks::pretend(s, tasks::By::Cpu)),
+            #[cfg(debug_assertions)]
+            ("processos-memoria", |s| tasks::pretend(s, tasks::By::Memory)),
             ("energia", |s| s.kind = panel::Kind::Power),
             ("config", |s| s.kind = panel::Kind::Settings),
             ("dock", |s| { s.kind = panel::Kind::Settings; s.picked = panel::DOCK }),
@@ -372,7 +378,7 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
         .init({
             let (me, sp) = (panel.clone(), spotify.clone());
             move || panel::Panel {
-                hub: h, mixer: Default::default(), sp, key: rune::SecretInput::empty(), keys: Default::default(), care: Default::default(), copied: false, flow: f, me: Some(me), kind: Default::default(), picked: 0, first: 0, sure: false,
+                hub: h, mixer: Default::default(), sp, key: rune::SecretInput::empty(), keys: Default::default(), care: Default::default(), tasks: Default::default(), copied: false, flow: f, me: Some(me), kind: Default::default(), picked: 0, first: 0, sure: false,
                 can_hibernate: false, closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })
@@ -425,6 +431,8 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("stremio-fontes", |s| { s.query = TextEdit::new("/stremio the matrix"); s.query.focused = true; s.stremio.search_now("the matrix", 1) }),
             #[cfg(debug_assertions)]
             ("stremio-addons", |s| { s.query = TextEdit::new("/stremio addons"); s.query.focused = true; s.stremio.search_now("addons", 0) }),
+            #[cfg(debug_assertions)]
+            ("processos", |s| { s.query = TextEdit::new("/processos o"); s.query.focused = true; s.tasks.pretend(tasks::By::Cpu, "o") }),
             ("sistema", |s| {
                 *s.index.write().unwrap() = Arc::new(search::Index { settings: system::load(), ..Default::default() });
                 s.query = TextEdit::new("gerenciador");
@@ -442,7 +450,7 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
         .init({
             let (me, panel) = (me.clone(), panel.clone());
             move || spot::Spot {
-                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
+                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), tasks: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
                 sure: false, usage: spot::load_usage(), closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })

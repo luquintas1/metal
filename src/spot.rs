@@ -10,7 +10,7 @@ use crate::sp::{self, Spotify};
 use crate::stremio::{self, After, Go, Stremio};
 use crate::worker::SharedIndex;
 use crate::yt::{self, Youtube};
-use crate::{dock, open, sys, system, timer};
+use crate::{dock, open, sys, system, tasks, timer};
 use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, row, text_input};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -25,7 +25,7 @@ pub const SIZE: (f32, f32) = (700.0, {
 const ROWS: usize = 8;
 
 /// Name, what it does, whether it asks again before doing it
-const COMMANDS: [(&str, &str, bool); 16] = [
+const COMMANDS: [(&str, &str, bool); 17] = [
     ("/yt", "Busca vídeos no YouTube. Ex.: /yt lofi", false),
     ("/timer", "Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", false),
     ("/sp", "Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", false),
@@ -35,6 +35,7 @@ const COMMANDS: [(&str, &str, bool); 16] = [
     ("/config", "Tema, cor, cantos, espaço entre janelas e o que o metal mostra", false),
     ("/spotify", "Configura o Spotify: a chave do Soloist e a sua conta", false),
     ("/rede", "Mostra se há internet, o Bluetooth, o volume e os interruptores", false),
+    ("/processos", "Quanto cada programa usa, e fecha um. Ex.: /processos chrome", false),
     ("/janelas", "Liga ou desliga a organização automática das janelas", false),
     ("/barra", "Mostra ou esconde a barra do Windows", false),
     ("/bloquear", "Bloqueia a sessão", false),
@@ -50,6 +51,7 @@ pub struct Spot {
     pub yt: Arc<Youtube>,
     pub sp: Arc<Spotify>,
     pub stremio: Arc<Stremio>,
+    pub tasks: tasks::Page,
     pub live: Arc<Live>,
     pub flow: Flow,
     pub me: Option<AppHandle<Spot>>,
@@ -89,6 +91,7 @@ pub fn setup(s: &mut Spot, waker: Waker) {
     s.yt.listen(waker.clone());
     s.sp.listen(waker.clone());
     s.stremio.listen(waker.clone());
+    s.tasks.watch.listen(waker.clone());
     s.hub.listen(waker);
 }
 
@@ -110,6 +113,11 @@ pub fn poll(s: &mut Spot, _: f64, tx: &mut Tx) -> bool {
     if news && pictured {
         // The panel grows when they come
         animate(tx);
+    }
+    if tasks::wanted(&s.query.text).is_some() {
+        // Below the first one, or with a question on it, it has been chosen
+        s.tasks.touched = s.picked > 0 || s.sure;
+        return s.tasks.follow() && shown || news;
     }
     news
 }
@@ -183,6 +191,7 @@ pub fn on_focus(s: &mut Spot, focused: bool, tx: &mut Tx) {
         s.yt.clear();
         s.sp.clear();
         s.stremio.clear();
+        s.tasks.close();
         tx.close_window();
     }
 }
@@ -219,6 +228,10 @@ pub fn refresh(s: &mut Spot) {
         return s.stremio.search(wanted);
     }
     s.stremio.clear();
+    if let Some(wanted) = tasks::wanted(&s.query.text) {
+        return s.tasks.look(&s.hub, wanted);
+    }
+    s.tasks.close();
     let query = s.query.text.trim().to_lowercase();
     if query.starts_with('/') {
         let query = if timing(&query).is_some() { "/timer" } else { &query };
@@ -231,7 +244,7 @@ pub fn refresh(s: &mut Spot) {
 }
 
 fn count(s: &Spot) -> usize {
-    if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else { s.found.len().max(s.commands.len()) }
+    if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else if tasks::wanted(&s.query.text).is_some() { s.tasks.lines.len() } else { s.found.len().max(s.commands.len()) }
 }
 
 fn set_up_spotify(s: &Spot) {
@@ -284,6 +297,9 @@ fn run(s: &mut Spot, tx: &mut Tx) {
         }
         return animate(tx);
     }
+    if tasks::wanted(&s.query.text).is_some() {
+        return s.tasks.press(s.picked, &mut s.sure, true);
+    }
     if let Some(&i) = s.commands.get(s.picked) {
         let (name, _, ask) = COMMANDS[i];
         if ask && !s.sure {
@@ -291,7 +307,7 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             return;
         }
         let time = timing(&s.query.text).and_then(timer::parse);
-        if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/timer" && time.is_none() {
+        if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/processos" || name == "/timer" && time.is_none() {
             // Ready for what to look for, or for how long
             s.query = TextEdit::new(format!("{name} "));
             s.query.focused = true;
@@ -487,6 +503,22 @@ fn films(s: &Spot) -> El {
     list(s.picked - first, yt::ROW).opacity(if stale { 0.4 } else { 1.0 }).children(rows.collect::<Vec<_>>())
 }
 
+/// The open programs, and what each one uses
+fn programs(s: &Spot) -> El {
+    if s.tasks.lines.is_empty() {
+        return why(s.tasks.why().into());
+    }
+    let first = (s.picked + 1).saturating_sub(ROWS);
+    let rows = s.tasks.lines.iter().enumerate().skip(first).take(ROWS).map(|(i, l)| {
+        let (on, p) = (i == s.picked, &l.program);
+        let (about, loud) = s.tasks.about(l, on && s.sure, "enter de novo");
+        choice(s, i, ROW, &p.name).child(dock::picture(&s.hub, &p.icon, &p.name, 20.0)).child(tasks::name(l, on).truncate())
+            .child(t(about, SMALL, if loud { accent() } else { faint() }).grow(1.0).truncate()).child(tasks::number(l, tasks::By::Cpu, true)).child(tasks::number(l, tasks::By::Memory, false))
+    });
+    // Under the mouse nobody changes places
+    list(s.picked - first, ROW).on_hover_change(|s: &mut Spot, on, _: &mut Tx| s.tasks.over = on).children(rows.collect::<Vec<_>>())
+}
+
 fn glyph(s: &'static str) -> El {
     el().size(20.0, 20.0).center().child(t(s, STRONG, accent()))
 }
@@ -505,12 +537,15 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
         .child(row().w_full().h(58.0).px(20.0).gap(14.0).center_y().child(t("❯", LARGE, accent())).child(field));
     let (youtube, spotify) = (yt::wanted(&s.query.text).is_some(), sp::wanted(&s.query.text).is_some());
     let stremio = stremio::wanted(&s.query.text).is_some();
+    let processes = tasks::wanted(&s.query.text).is_some();
     if youtube {
         panel = panel.child(at_once(rule().key("list-rule"))).child(videos(s));
     } else if spotify {
         panel = panel.child(at_once(rule().key("list-rule"))).child(songs(s));
     } else if stremio {
         panel = panel.child(at_once(rule().key("list-rule"))).child(films(s));
+    } else if processes {
+        panel = panel.child(at_once(rule().key("list-rule"))).child(programs(s));
     } else if count(s) > 0 {
         let mut list = list(s.picked, ROW);
         for (i, f) in s.found.iter().enumerate() {
@@ -537,7 +572,7 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
     let hint = |key: &'static str, what: &'static str| row().gap(6.0).child(t(key, SMALL, muted())).child(t(what, SMALL, faint()));
     panel = panel.child(rule().key("hints-rule")).child(
         row().key("hints").w_full().h(30.0).px(20.0).gap(18.0).center_y().fill(crate::look::panel())
-            .child(hint("↑↓", "escolher")).child(hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else { "abrir" })).child(hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" })).child(hint("/", "comandos")),
+            .child(hint("↑↓", "escolher")).child(hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else if processes { "fechar o programa" } else { "abrir" })).child(hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" })).child(hint("/", "comandos")),
     );
     // The part below the panel is empty, but it is still this window
     let mut all = el().w_full().padding(2.0);
@@ -556,7 +591,7 @@ mod tests {
 
     fn spot() -> Runtime<Spot> {
         let state = Spot {
-            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
+            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), tasks: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
             picked: 0, sure: false, usage: HashMap::new(), closed: Instant::now(), seen: 0, entrance: None,
         };
         let spec = AppSpec::<Spot> { poll: Some(poll), ..AppSpec::without_init("spot", SIZE, view) };
@@ -700,6 +735,30 @@ mod tests {
         roll(&mut rt, "");
         assert!(!rt.state.sure && rt.state.picked == 0 && at(&rt, "row-1").is_none());
         assert_eq!(rt.state.query.text, "/stremio x");
+    }
+
+    #[test]
+    fn a_program_is_only_closed_the_second_time() {
+        let mut rt = spot();
+        rt.update(|s, _| {
+            s.query = TextEdit::new("/processos o");
+            s.query.focused = true;
+            s.tasks.pretend(tasks::By::Cpu, "o");
+        });
+        roll(&mut rt, "");
+        press(&mut rt, Key::Down);
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "picked"), at(&rt, "row-1"));
+        rt.update(run);
+        assert!(rt.state.sure);
+        // Another one does not count as the second time
+        press(&mut rt, Key::Up);
+        roll(&mut rt, "");
+        assert!(!rt.state.sure && rt.state.picked == 0);
+        rt.update(run);
+        rt.update(run);
+        assert!(!rt.state.sure && rt.state.query.text == "/processos o");
+        assert_eq!(rt.state.tasks.about(&rt.state.tasks.lines[0], false, "").0, "ainda aberto. Dá para forçar");
     }
 
     #[test]
