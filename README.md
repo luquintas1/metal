@@ -1,3 +1,5 @@
+**Português** · [English](README.en.md)
+
 # Metal
 
 Uma área de trabalho nova para o Windows, em um programa só: barra no topo, dock, busca, notificações e janelas que se organizam sozinhas.
@@ -5,11 +7,10 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 
 ![A barra, a configuração, a casinha do coelhinho e o painel rápido](docs/metal.png)
 
-> **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
-> notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
-> taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and frankfurter.dev, for exchange rates, when you type a currency conversion. LRCLIB is only contacted while you have the lyrics of a song open. The clipboard history (`Alt-Space`, then `Alt-4`) is kept in memory only, and can be turned off too.
-> To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
+> **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program: top bar, dock, search, notifications,
+> quick settings and automatic window tiling. No telemetry. The interface is in English and in Portuguese, and so is this page: [README.en.md](README.en.md).
+
+A interface toda está em português e em inglês. O metal começa no idioma do Windows, e dá para escolher outro no `/config`, **Geral**, **Idioma / Language**. Muda na hora.
 
 ## Instalar
 
@@ -50,11 +51,11 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `Alt-Espaço` e depois `Alt-4` | O histórico do que você copiou: textos, imagens e arquivos. `Enter` cola na janela em que você estava. Veja [Área de transferência](#área-de-transferência) |
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
-| `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
+| `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português (em inglês, com o metal em inglês). `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
 | `/processos` no spotlight | Lista os programas abertos, com o processador e a memória de cada um. O que vem depois filtra: `/processos chrome`. `Enter` duas vezes fecha. Veja [Processos](#processos) |
-| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, se guarda o que é copiado, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o idioma, o que o metal mostra, se mede a internet, se guarda o que é copiado, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `Alt-Shift-s` | Foto da tela. Ela congela em todos os monitores: arraste para uma área, clique para a janela embaixo do mouse, ou `Enter` (ou espaço) para o monitor inteiro. Ao soltar já está copiada. Uma lupa mostra o tamanho e a borda exata. `Esc` ou o botão direito cancela. Um clique no aviso que aparece salva na pasta Capturas de Tela, das suas Imagens, e abre. Vale também sem organizar as janelas. Para trocar as teclas: `/config`, **Atalhos** |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
@@ -95,6 +96,8 @@ Para sair, `/sair` no spotlight. A barra do Windows volta sozinha, também se o 
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Metal\metal.exe" --restore
 ```
+
+Os comandos valem com os nomes dos dois idiomas, qualquer que seja o da interface: `/processos` e `/processes`, `/sair` e `/quit`. A lista mostra os do seu.
 
 ## Jogos e tela cheia
 
@@ -231,7 +234,7 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
 - Com a letra aberta na ilha, o título, o artista, o álbum e a duração da música vão para o [LRCLIB](https://lrclib.net), que guarda as letras. Só ouvir não manda nada. As letras ficam na memória, e somem quando o metal fecha. Para desligar: `/config`, **Geral**, **Letras das músicas**
-- O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
+- O que você busca com `/yt` vai para o YouTube, com o idioma do metal (português e Brasil, ou inglês e Estados Unidos), e com `/sp` para o Spotify. Só quando você usa
 - Ao digitar uma conversão de moeda, um pedido da tabela de cotações ao [frankfurter.dev](https://frankfurter.dev), no máximo a cada 6 horas. É sempre o mesmo pedido, da tabela toda: nem o valor nem as moedas saem daqui. A última fica em `%LOCALAPPDATA%\Metal\rates.json`
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
@@ -268,6 +271,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 
 ## Código
 
+- `src/lang.rs`: os dois idiomas. Cada texto tem os dois lado a lado, onde é usado: `tr("agora", "now")`
 - `src/tree.rs`: onde fica cada janela, sem saber nada do Windows. `src/tiler.rs`: leva isso para as janelas de verdade
 - `src/keys.rs`: os atalhos, o `keys.txt` e a espera por uma tecla. `src/shortcuts.rs`: a aba deles no `/config`
 - `src/worker.rs`: observa o computador e publica um retrato (`src/hub.rs`) que as janelas leem
@@ -300,7 +304,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/search.rs`, `src/open.rs`, `src/calc.rs`: o que a busca encontra, e a calculadora
 - `src/convert.rs`: as conversões do spotlight. `src/rates.rs`: as moedas e as cotações. `src/zones.rs`: as cidades e a hora em cada uma
 
-Para ver sem abrir janelas, com dados de exemplo:
+Para ver sem abrir janelas, com dados de exemplo. `$env:METAL_LANGUAGE = "en"` antes mostra em inglês (`pt`, em português), e sem ela vale o dos ajustes:
 
     cargo run -- --window bar-0 --size 1920x32 --snap barra.png
     cargo run -- --window bar-0 --scene notebook --size 1920x32 --snap barra-notebook.png
