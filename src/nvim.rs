@@ -18,7 +18,20 @@ fn find(name: &str, places: &[PathBuf]) -> Option<PathBuf> {
     places.iter().cloned().chain(std::env::split_paths(&path)).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
+/// The one the installer of Metal brings, beside Metal, with a configuration apart from any other
+fn own() -> Option<PathBuf> {
+    std::env::current_exe().ok().and_then(|exe| own_in(exe.parent()?))
+}
+
+fn own_in(metal: &Path) -> Option<PathBuf> {
+    let dir = metal.join("neovim");
+    (dir.join(r"neovide\neovide.exe").is_file() && dir.join(r"nvim\nvim-win64\bin\nvim.exe").is_file()).then_some(dir)
+}
+
 fn neovide() -> Option<PathBuf> {
+    if let Some(own) = own() {
+        return Some(own.join(r"neovide\neovide.exe"));
+    }
     let programs = std::env::var_os("ProgramFiles").map(|p| PathBuf::from(p).join("Neovide"));
     find("neovide.exe", &[Some(crate::home().join(r"tools\neovide")), programs].into_iter().flatten().collect::<Vec<_>>())
 }
@@ -73,7 +86,10 @@ pub fn open(project: Option<&Path>) {
     path.push(std::env::var_os("PATH").unwrap_or_default());
     let mut c = crate::yt::quiet(program);
     c.env("PATH", path).current_dir(project.unwrap_or(&crate::home()));
-    if let Some(nvim) = find("nvim.exe", &[tools.join(r"nvim\bin")]) {
+    if let Some(own) = own() {
+        // Metal moves and closes the window, so it needs no title bar
+        c.env("NVIM_APPNAME", "metal-nvim").args(["--frame", "none", "--neovim-bin"]).arg(own.join(r"nvim\nvim-win64\bin\nvim.exe"));
+    } else if let Some(nvim) = find("nvim.exe", &[tools.join(r"nvim\bin")]) {
         c.arg("--neovim-bin").arg(nvim);
     }
     if project.is_some() {
@@ -91,6 +107,21 @@ mod tests {
     #[test]
     fn knows_when_it_is_wanted() {
         assert_eq!((wanted("/nvim metal "), wanted("/NVIM "), wanted("/nvim"), wanted("/nvimx a")), (Some("metal"), Some(""), None, None));
+    }
+
+    #[test]
+    fn prefers_the_one_that_came_with_it() {
+        let dir = std::env::temp_dir().join(format!("metal-own-nvim-{}", std::process::id()));
+        let write = |file: &str| {
+            let file = dir.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        };
+        write(r"neovim\neovide\neovide.exe");
+        assert_eq!(own_in(&dir), None); // Half of it isn't enough
+        write(r"neovim\nvim\nvim-win64\bin\nvim.exe");
+        assert_eq!(own_in(&dir), Some(dir.join("neovim")));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

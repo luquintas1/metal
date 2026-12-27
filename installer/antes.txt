@@ -11,6 +11,7 @@ O que sai pela rede:
 
 - Um ping para 1.1.1.1 a cada 5 segundos, que mede a qualidade da internet. Dá para desligar no /config, em Geral
 - Uma pergunta ao GitHub a cada 3 horas: se saiu uma versão nova. Ela é baixada e instalada sozinha, quando o metal abre. Dá para desligar no /config, em Geral
+- Se você marcar o Neovim, este instalador baixa os programas dele do GitHub, do nodejs.org, do npm e do hpjansson.org, e confere cada um. O Neovim que você já tiver não muda
 - O que você busca com /yt vai para o YouTube, só quando você usa
 
 O metal não coleta dados e não tem telemetria. Os ajustes ficam neste computador, em %LOCALAPPDATA%\Metal.

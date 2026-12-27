@@ -73,6 +73,9 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item target\release\metal.exe dist
           ./licenses/collect.ps1 -Out dist\THIRD-PARTY.txt
+      # The Neovim that the installer offers
+      - run: ./neovim/build.ps1
+        shell: pwsh
 
       # Only after SignPath accepts the project, with these variables and the secret set in the repository
       - id: exe
@@ -123,6 +126,9 @@ jobs:
       - name: Install, open, close and remove
         shell: pwsh
         run: ./installer/try.ps1 -Setup (Get-Item dist\metal-*-setup.exe)
+      - name: The same with Neovim
+        shell: pwsh
+        run: ./installer/try-neovim.ps1 -Setup (Get-Item dist\metal-*-setup.exe)
       - shell: pwsh
         run: |
           Get-ChildItem dist\metal-*-setup.exe | ForEach-Object { "$((Get-FileHash $_).Hash.ToLower())  $($_.Name)" } | Set-Content dist\SHA256SUMS.txt

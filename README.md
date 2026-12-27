@@ -21,7 +21,7 @@ Não pede administrador: instala só para você.
 Para conferir o arquivo antes, compare com o `SHA256SUMS.txt` da mesma página:
 
 ```powershell
-Get-FileHash metal-0.1.1-setup.exe
+Get-FileHash metal-0.2.0-setup.exe
 ```
 
 Enquanto está aberto, o metal esconde a barra de tarefas, organiza as janelas, usa atalhos com `Alt` e mostra as notificações no lugar do Windows.
@@ -35,11 +35,24 @@ O que mudou em cada uma está no `/config`, **Geral**. Para ficar na versão que
 
 Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes ficam em `%LOCALAPPDATA%\Metal`; apague a pasta se não quiser guardar.
 
+### Neovim completo
+
+O instalador tem a opção **Instalar também o Neovim completo**, que vem desmarcada. Ela baixa uns 250 MB, ocupa uns 900 MB, e traz:
+
+- O [Neovim](https://neovim.io) e o [Neovide](https://neovide.dev), com as cores do metal, que mudam junto com o `/config`
+- Autocomplete e erros em TypeScript, React, Tailwind, ESLint, PHP, CSS, HTML e JSON, e em Rust se você tiver o rust-analyzer
+- Terminal, painel para o Claude ou o Codex, git, consultas ao banco, depurador, diagramas mermaid e prévia de imagens
+
+Abra com `/nvim` ou por **Neovim do Metal**, no menu Iniciar. `Espaço ?` mostra todos os atalhos.
+O Neovim que você já tiver não muda: a config deste fica em `%LOCALAPPDATA%\metal-nvim`. O que você mudar nela fica, também quando o metal é removido.
+Quando o metal se atualiza sozinho, o Neovim continua como está. Para atualizar ele também, ou se faltou internet no meio, rode o instalador da última versão: ele só baixa o que falta.
+
 ### O que não vem junto
+
 
 - `/yt` toca no [mpv](https://mpv.io) com o [yt-dlp](https://github.com/yt-dlp/yt-dlp), se estiverem no `PATH` ou em `%USERPROFILE%\tools`. Sem eles, o vídeo abre no navegador
 - `/stremio` também toca no mpv. Os vídeos por torrent precisam do [Stremio](https://www.stremio.com) instalado: o metal usa o servidor dele, sem abrir a janela
-- `/nvim` precisa do [Neovim](https://neovim.io) e do [Neovide](https://neovide.dev), no `PATH` ou em `%USERPROFILE%\tools`. Sem o Neovide, o comando não aparece
+- `/nvim` usa o Neovim do instalador, ou o [Neovide](https://neovide.dev) que estiver no `PATH` ou em `%USERPROFILE%\tools`. Sem nenhum, o comando não aparece
 - `/sp`, do Spotify, usa um tocador à parte que ainda não é publicado. Sem ele, os comandos e a aba do Spotify não aparecem
 
 ## O que tem
@@ -239,6 +252,7 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - O que você busca com `/yt` vai para o YouTube, com o idioma do metal (português e Brasil, ou inglês e Estados Unidos), e com `/sp` para o Spotify. Só quando você usa
 - Ao digitar uma conversão de moeda, um pedido da tabela de cotações ao [frankfurter.dev](https://frankfurter.dev), no máximo a cada 6 horas. É sempre o mesmo pedido, da tabela toda: nem o valor nem as moedas saem daqui. A última fica em `%LOCALAPPDATA%\Metal\rates.json`
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
+- Se você marcar o Neovim no instalador, os programas dele vêm do GitHub, do nodejs.org, do npm e do hpjansson.org, e cada um é conferido. Depois, o autocomplete de TypeScript pode buscar no npm os tipos dos pacotes que o projeto usa
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum. Quem usa o microfone e a câmera também: o metal
 não abre nenhum dos dois, e só guarda, em `%LOCALAPPDATA%\Metal\mic.json`, quais microfones ele silenciou.
@@ -262,10 +276,13 @@ cargo build --release
 ```
 
 Precisa do Rust e das Build Tools do Visual Studio, com o SDK do Windows. A primeira vez leva uns 15 minutos, por causa do Rune.
-O instalador sai do [Inno Setup](https://jrsoftware.org/isinfo.php), com os passos do [workflow](.github/workflows/build.yml). O ícone, do `assets/icon.py`.
+O instalador sai do [Inno Setup](https://jrsoftware.org/isinfo.php) 6.5 ou mais novo, com os passos do [workflow](.github/workflows/build.yml). O ícone, do `assets/icon.py`.
 
 Quem guarda os ajustes com os dotfiles pode pôr um `metal.json` em `~/dotfiles`, ou na pasta da variável `DOTFILES`: o metal usa essa pasta
 no lugar da `%LOCALAPPDATA%\Metal`. Se houver um `appearance.ps1` nela, ele recebe `-Accent`, `-Radius`, `-Gap` e `-Dim` a cada mudança, para levar o visual a outros programas.
+
+O Neovim do instalador é o de `neovim/config`: `neovim/build.ps1` compila as cores das linguagens, e `installer/try-neovim.ps1` testa.
+Com `ISCC /DTrial`, o instalador fica ao lado do seu metal, sem fechar nada.
 
 ## Contribuir
 

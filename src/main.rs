@@ -223,6 +223,8 @@ fn main() {
             return tiler::rescue();
         }
         Some("--quit") => return leave(),
+        // The Start menu opens Neovim by here
+        Some("--nvim") => return nvim::open(None),
         #[cfg(debug_assertions)]
         Some("--game") => game::wait(),
         #[cfg(debug_assertions)]

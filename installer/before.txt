@@ -11,6 +11,7 @@ What goes out over the network:
 
 - A ping to 1.1.1.1 every 5 seconds, which measures the quality of the internet. You can turn it off in /config, under General
 - A question to GitHub every 3 hours: whether there is a new version. It is downloaded, and installs by itself when metal opens. You can turn it off in /config, under General
+- If you choose Neovim, this installer downloads its programs from GitHub, nodejs.org, npm and hpjansson.org, and checks each one. A Neovim that you already have doesn't change
 - What you search for with /yt goes to YouTube, only when you use it
 
 Metal doesn't collect data and has no telemetry. The settings stay on this computer, in %LOCALAPPDATA%\Metal.
