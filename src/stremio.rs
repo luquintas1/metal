@@ -3,6 +3,7 @@
 //! An addon is only an address that answers in JSON, and what it says is never trusted. Torrents
 //! need the streaming server of Stremio, from the Stremio that is installed: it opens without a
 //! window, and closes with the film.
+use crate::lang::{self, Tr, tr};
 use crate::look::*;
 use crate::spot::{self, Spot};
 use crate::{local, sys, yt};
@@ -106,7 +107,7 @@ struct Page {
     waiting: bool,
     /// The rows answer what was typed before
     stale: bool,
-    why: &'static str,
+    why: Tr,
     /// Where the mark was, for when the user comes back
     picked: usize,
 }
@@ -245,12 +246,12 @@ impl Addon {
     /// What it is good for
     fn gives(&self) -> String {
         let has = |name: &str| self.manifest["resources"].as_array().into_iter().flatten().any(|r| r.as_str().or(r["name"].as_str()) == Some(name));
-        let all = [("stream", "vídeos"), ("subtitles", "legendas"), ("catalog", "catálogo")];
+        let all = [("stream", tr("vídeos", "videos")), ("subtitles", tr("legendas", "subtitles")), ("catalog", tr("catálogo", "catalog"))];
         all.iter().filter(|a| has(a.0)).map(|a| a.1).collect::<Vec<_>>().join(", ")
     }
 
     fn row(&self, side: &str, go: Go) -> Row {
-        let about = [self.gives(), lines(&self.manifest["description"])];
+        let about = [self.gives(), described(&self.manifest["description"])];
         let about = about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
         Row { title: self.name(), about, side: side.into(), picture: Picture::Mark(if matches!(go, Go::Remove(_) | Go::Nothing) { "✓" } else { "+" }), go }
     }
@@ -258,15 +259,27 @@ impl Addon {
     /// To install it, or first to its page, where the user says what the addon needs to know
     fn offer(&self) -> Row {
         match self.manifest["behaviorHints"]["configurationRequired"] == true {
-            true => self.row("configurar ↗", Go::Web(format!("{}/configure", self.base))),
-            false => self.row("instalar", Go::Install(self.clone())),
+            true => self.row(tr("configurar ↗", "set up ↗"), Go::Web(format!("{}/configure", self.base))),
+            false => self.row(tr("instalar", "install"), Go::Install(self.clone())),
         }
     }
 }
 
+/// Of the addons that come here. They are saved in Portuguese, with the addon
+const ABOUT: [Tr; 3] = [
+    Tr("Os filmes e as séries, sem os vídeos", "The movies and the series, without the videos"),
+    Tr("Legendas em várias línguas", "Subtitles in many languages"),
+    Tr("Em que serviço de streaming cada um está", "Which streaming service has each one"),
+];
+
+fn described(v: &Value) -> String {
+    let text = lines(v);
+    ABOUT.iter().find(|a| a.0 == text).map_or(text, |a| a.now().into())
+}
+
 fn cinemeta() -> Addon {
     let search = |kind: &str| json!({ "type": kind, "id": "top", "extraSupported": ["search"] });
-    let manifest = json!({ "id": "com.linvo.cinemeta", "name": "Cinemeta", "description": "Os filmes e as séries, sem os vídeos", "resources": ["catalog", "meta"], "types": ["movie", "series"], "idPrefixes": ["tt"], "catalogs": [search("movie"), search("series")] });
+    let manifest = json!({ "id": "com.linvo.cinemeta", "name": "Cinemeta", "description": ABOUT[0].0, "resources": ["catalog", "meta"], "types": ["movie", "series"], "idPrefixes": ["tt"], "catalogs": [search("movie"), search("series")] });
     Addon { base: CINEMETA.into(), manifest }
 }
 
@@ -277,15 +290,15 @@ fn first_addons() -> Vec<Addon> {
         manifest: json!({ "id": id, "name": name, "description": about, "resources": [resource], "types": ["movie", "series"], "idPrefixes": ["tt"], "catalogs": [] }),
     };
     vec![
-        addon("https://opensubtitles-v3.strem.io", "org.stremio.opensubtitlesv3", "OpenSubtitles v3", "Legendas em várias línguas", "subtitles"),
-        addon("https://watchhub.strem.io", "org.stremio.watchhub", "WatchHub", "Em que serviço de streaming cada um está", "stream"),
+        addon("https://opensubtitles-v3.strem.io", "org.stremio.opensubtitlesv3", "OpenSubtitles v3", ABOUT[1].0, "subtitles"),
+        addon("https://watchhub.strem.io", "org.stremio.watchhub", "WatchHub", ABOUT[2].0, "stream"),
     ]
 }
 
 /// What it is called, and the year
 fn title_row(v: &Value, from: &str) -> Option<Row> {
     let kind = v["type"].as_str()?.to_string();
-    let word = match kind.as_str() { "movie" => "filme", "series" => "série", "channel" => "canal", "tv" => "tv", other => other };
+    let word = match kind.as_str() { "movie" => tr("filme", "movie"), "series" => tr("série", "series"), "channel" => tr("canal", "channel"), "tv" => "tv", other => other };
     let about = [word.to_string(), text(&v["releaseInfo"]), from.to_string()];
     let about = about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  ");
     let item = Item { id: v["id"].as_str()?.into(), name: text(&v["name"]), poster: v["poster"].as_str().and_then(web).unwrap_or_default(), kind };
@@ -315,11 +328,11 @@ fn mixed(lists: Vec<Vec<Row>>) -> Vec<Row> {
     (0..longest).flat_map(|i| lists.iter().filter_map(move |l| l.get(i).cloned())).collect()
 }
 
-/// "2010-12-06T05:00" as "06/12/2010"
+/// "2010-12-06T05:00" as "06/12/2010", or "Dec 6, 2010"
 fn day(date: &str, today: &str) -> String {
     let date = date.get(..10).unwrap_or_default();
-    let [y, m, d] = date.split('-').collect::<Vec<_>>()[..] else { return String::new() };
-    format!("{}{d}/{m}/{y}", if date > today { "estreia " } else { "" })
+    let Some(day) = lang::full(date) else { return String::new() };
+    if date > today { tr!("estreia {day}", "premieres {day}") } else { day }
 }
 
 /// The seasons with their episodes, or only the episodes when there is one season. The specials are the last
@@ -351,8 +364,8 @@ fn episodes(item: &Item, meta: &Value, today: &str) -> Vec<Row> {
         if only {
             return rows;
         }
-        let title = if season == u64::MAX { "Especiais".into() } else { format!("Temporada {season}") };
-        let about = if rows.len() == 1 { "1 episódio".into() } else { format!("{} episódios", rows.len()) };
+        let title = if season == u64::MAX { tr("Especiais", "Specials").into() } else { tr!("Temporada {season}", "Season {season}") };
+        let about = if rows.len() == 1 { tr("1 episódio", "1 episode").into() } else { tr!("{} episódios", "{} episodes", rows.len()) };
         out.push(Row { title, about, side: String::new(), picture: Picture::Poster(item.poster.clone()), go: Go::Rows(Arc::new(rows)) });
     }
     out
@@ -375,7 +388,7 @@ fn stream_row(v: &Value, item: &Item, addon: &str, server: bool) -> Option<Row> 
     }
     if let Some(hash) = v["infoHash"].as_str().filter(|h| h.len() == 40 && h.bytes().all(|b| b.is_ascii_hexdigit())) {
         if !server {
-            return row("↗", "precisa do Stremio", Go::Web(DOWNLOAD.into()));
+            return row("↗", tr("precisa do Stremio", "needs Stremio"), Go::Web(DOWNLOAD.into()));
         }
         let peers = words(&v["sources"]).filter(|s| clean(s)).take(40).map(str::to_string).collect();
         return row("▶", "torrent", play(Source::Torrent { hash: hash.to_lowercase(), file: v["fileIdx"].as_u64(), peers }));
@@ -383,12 +396,15 @@ fn stream_row(v: &Value, item: &Item, addon: &str, server: bool) -> Option<Row> 
     if let Some(id) = v["ytId"].as_str().filter(|id| yt::is_id(id)) {
         return row("▶", "YouTube", Go::Tube(yt::Video { id: id.into(), title: item.name.clone(), ..Default::default() }));
     }
-    row("↗", "abre no navegador", Go::Web(v["externalUrl"].as_str().and_then(web)?))
+    row("↗", tr("abre no navegador", "opens in the browser"), Go::Web(v["externalUrl"].as_str().and_then(web)?))
 }
 
-/// Portuguese first, and English for when there is none. Not all of them: mpv brings each one in
+/// In the language of Metal. For Portuguese, that of Brazil first, and English for when there is none. Not all of them: mpv brings each one in
 fn best_subtitles(all: &[(String, String)]) -> Vec<String> {
     let of = |langs: &[&str], n: usize| all.iter().filter(|s| langs.contains(&s.0.as_str())).take(n).map(|s| s.1.clone()).collect::<Vec<_>>();
+    if lang::english() {
+        return of(&["eng", "en"], 3);
+    }
     [of(&["pob", "pt-br", "ptbr", "pb"], 3), of(&["por", "pt", "pt-pt"], 1), of(&["eng", "en"], 1)].concat()
 }
 
@@ -562,7 +578,7 @@ impl Stremio {
     pub fn page(&self) -> (Arc<Vec<Row>>, bool, &'static str) {
         let s = lock(&self.state);
         let page = s.trail.last().cloned().unwrap_or_default();
-        (page.rows, page.stale, if page.waiting { "buscando..." } else { page.why })
+        (page.rows, page.stale, if page.waiting { tr("buscando...", "searching...") } else { page.why.now() })
     }
 
     /// The rows that Enter can use
@@ -613,17 +629,17 @@ impl Stremio {
         });
     }
 
-    fn look_for(&self, query: &str) -> (Vec<Row>, &'static str) {
+    fn look_for(&self, query: &str) -> (Vec<Row>, Tr) {
         if let Some(filter) = about_addons(query) {
-            return (self.addon_rows(filter), "nenhum addon encontrado. Dá para colar o link de um aqui");
+            return (self.addon_rows(filter), Tr("nenhum addon encontrado. Dá para colar o link de um aqui", "no addon found. You can paste the link of one here"));
         }
         if query.contains("://") {
-            return (self.pasted(query), "não achei um addon nesse endereço");
+            return (self.pasted(query), Tr("não achei um addon nesse endereço", "found no addon at that address"));
         }
         if query.is_empty() {
-            return (self.home(), "o Stremio não respondeu");
+            return (self.home(), Tr("o Stremio não respondeu", "Stremio didn't answer"));
         }
-        (self.find(query), "nada encontrado, ou o Stremio não respondeu")
+        (self.find(query), Tr("nada encontrado, ou o Stremio não respondeu", "nothing found, or Stremio didn't answer"))
     }
 
     /// What was being watched, the addons, and what is popular
@@ -634,10 +650,10 @@ impl Stremio {
             all.into_iter().map(|t| t.join().unwrap_or_default().into_iter().take(15).collect()).collect()
         });
         let mut rows: Vec<Row> = self.kept().recent.iter().map(|i| Row {
-            title: i.name.clone(), about: "continuar".into(), side: String::new(), picture: Picture::Poster(i.poster.clone()), go: Go::Watch(i.clone()),
+            title: i.name.clone(), about: tr("continuar", "continue").into(), side: String::new(), picture: Picture::Poster(i.poster.clone()), go: Go::Watch(i.clone()),
         }).collect();
         let names: Vec<String> = self.kept().addons.iter().map(Addon::name).collect();
-        rows.push(addons_row("Addons", if names.is_empty() { "instalar o primeiro".into() } else { names.join(", ") }));
+        rows.push(addons_row("Addons", if names.is_empty() { tr("instalar o primeiro", "install the first one").into() } else { names.join(", ") }));
         rows.extend(mixed(popular));
         rows
     }
@@ -684,15 +700,15 @@ impl Stremio {
         let mine = self.kept().addons.clone();
         let filter = filter.to_lowercase();
         let fits = |r: &Row| filter.is_empty() || r.title.to_lowercase().contains(&filter) || r.about.to_lowercase().contains(&filter);
-        let mut rows: Vec<Row> = mine.iter().map(|a| a.row("instalado", Go::Remove(a.base.clone()))).collect();
-        rows.push(cinemeta().row("sempre", Go::Nothing));
+        let mut rows: Vec<Row> = mine.iter().map(|a| a.row(tr("instalado", "installed"), Go::Remove(a.base.clone()))).collect();
+        rows.push(cinemeta().row(tr("sempre", "always"), Go::Nothing));
         rows.extend(listed.iter().filter(|a| !mine.iter().any(|m| m.base == a.base || m.manifest["id"] == a.manifest["id"])).map(Addon::offer));
         rows.retain(fits);
         rows
     }
 
     /// Puts the rows in the page that waits for them, and then brings the pictures in
-    fn show(&self, turn: u64, rows: Vec<Row>, waiting: bool, why: &'static str) {
+    fn show(&self, turn: u64, rows: Vec<Row>, waiting: bool, why: Tr) {
         {
             let mut s = lock(&self.state);
             if !self.is_current(turn) {
@@ -760,7 +776,7 @@ impl Stremio {
         let Some(row) = self.ready().get(picked).cloned() else { return After::Stay };
         match row.go {
             Go::Title(item) => self.enter(picked, move |me, turn| me.title(turn, item)),
-            Go::Rows(rows) => self.enter(picked, move |me, turn| me.show(turn, rows.to_vec(), false, "")),
+            Go::Rows(rows) => self.enter(picked, move |me, turn| me.show(turn, rows.to_vec(), false, Tr::default())),
             Go::Watch(item) => self.enter(picked, move |me, turn| me.sources(turn, &item)),
             Go::Play(item, stream) => {
                 self.play(item, stream, picked, spot);
@@ -804,7 +820,7 @@ impl Stremio {
         let today = format!("{y:04}-{m:02}-{d:02}");
         let rows = meta.map(|m| episodes(&item, &m["meta"], &today)).unwrap_or_default();
         // A channel is watched as it is
-        if rows.is_empty() && item.kind != "series" { self.sources(turn, &item) } else { self.show(turn, rows, false, "nenhum episódio encontrado") }
+        if rows.is_empty() && item.kind != "series" { self.sources(turn, &item) } else { self.show(turn, rows, false, Tr("nenhum episódio encontrado", "no episodes found")) }
     }
 
     /// What each addon has to watch this, as they answer. What opens in the browser comes last
@@ -826,15 +842,15 @@ impl Stremio {
             away.extend(web);
             if !play.is_empty() {
                 here.extend(play);
-                self.show(turn, here.clone(), true, "");
+                self.show(turn, here.clone(), true, Tr::default());
             }
         }
         if here.is_empty() {
-            let about = if away.is_empty() { "nenhum dos seus tem este vídeo" } else { "nenhum dos seus toca aqui. Estes abrem no navegador:" };
-            away.insert(0, addons_row("Procurar addons", about.into()));
+            let about = if away.is_empty() { tr("nenhum dos seus tem este vídeo", "none of yours has this video") } else { tr("nenhum dos seus toca aqui. Estes abrem no navegador:", "none of yours plays here. These open in the browser:") };
+            away.insert(0, addons_row(tr("Procurar addons", "Look for addons"), about.into()));
         }
         here.extend(away);
-        self.show(turn, here, false, "");
+        self.show(turn, here, false, Tr::default());
     }
 
     /// In mpv. If it does not open, the spotlight comes back to the list, to choose another
@@ -851,7 +867,7 @@ impl Stremio {
             spot.update(move |s, tx| {
                 let mut before = before;
                 if let Some(row) = before.trail.last_mut().and_then(|p| Arc::make_mut(&mut p.rows).get_mut(picked)) {
-                    row.side = why.into();
+                    row.side = why.now().into();
                 }
                 let query = before.asked.clone().unwrap_or_default();
                 spot::come_back(s, tx, &format!("/stremio {query}"), picked, |s| {
@@ -863,7 +879,7 @@ impl Stremio {
     }
 
     /// Until the film is closed
-    fn watch(&self, item: &Item, stream: &Stream) -> Result<(), &'static str> {
+    fn watch(&self, item: &Item, stream: &Stream) -> Result<(), Tr> {
         let subtitles = std::thread::spawn({
             let (item, addons, mut all) = (item.clone(), self.addons(), stream.subtitles.clone());
             move || {
@@ -876,16 +892,16 @@ impl Stremio {
         let (_seat, address) = match &stream.source {
             Source::Address(address) => (None, address.clone()),
             Source::Torrent { hash, file, peers } => {
-                let seat = Seat::take().ok_or("o servidor não abriu")?;
+                let seat = Seat::take().ok_or(Tr("o servidor não abriu", "the server didn't open"))?;
                 (Some(seat), torrent(item, hash, *file, peers))
             }
         };
         let subtitles = subtitles.join().unwrap_or_default();
         let end = yt::mpv(&item.name, &options(stream, &subtitles), &address).output();
         if end.is_err() {
-            return Err("falta o mpv");
+            return Err(Tr("falta o mpv", "mpv is missing"));
         }
-        if yt::failure(end).is_some() { Err("não abriu") } else { Ok(()) }
+        if yt::failure(end).is_some() { Err(Tr("não abriu", "didn't open")) } else { Ok(()) }
     }
 
     pub fn picture(&self, row: &Row) -> El {
@@ -1021,6 +1037,8 @@ mod tests {
     fn chooses_the_subtitles() {
         let all: Vec<_> = ["eng", "por", "fre", "pob", "eng"].iter().enumerate().map(|(i, l)| (l.to_string(), i.to_string())).collect();
         assert_eq!(best_subtitles(&all), ["3", "1", "0"]);
+        crate::settings::change(|s| s.language = 2);
+        assert_eq!(best_subtitles(&all), ["0", "4"]);
     }
 
     #[test]
@@ -1100,6 +1118,6 @@ mod tests {
         }
         assert!(!there());
         let gone = Stream { source: Source::Address("http://127.0.0.1:9/a.mp4".into()), headers: vec![], subtitles: vec![] };
-        assert_eq!(Stremio::default().watch(&Item { kind: "other".into(), ..film() }, &gone), Err("não abriu"));
+        assert_eq!(Stremio::default().watch(&Item { kind: "other".into(), ..film() }, &gone), Err(Tr("não abriu", "didn't open")));
     }
 }

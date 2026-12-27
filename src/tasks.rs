@@ -1,5 +1,6 @@
 //! The list of the open programs with what each one uses, in the panel and in the spotlight. How they
 //! are measured and ended is in `procs.rs`.
+use crate::lang::{Tr, tr};
 use crate::hub::Hub;
 use crate::look::*;
 use crate::metal::metal;
@@ -56,7 +57,7 @@ pub struct Page {
 /// What comes after `/processos`, if that is what was typed
 pub fn wanted(typed: &str) -> Option<&str> {
     let (word, rest) = typed.trim_start().split_once(char::is_whitespace)?;
-    word.eq_ignore_ascii_case("/processos").then_some(rest.trim())
+    ["/processos", "/processes"].iter().any(|w| word.eq_ignore_ascii_case(w)).then_some(rest.trim())
 }
 
 /// As the Task Manager writes it
@@ -168,24 +169,24 @@ impl Page {
     pub fn about(&self, l: &Line, sure: bool, again: &str) -> (String, bool) {
         let p = &l.program;
         if l.gone {
-            return ("fechou".into(), false);
+            return (tr("fechou", "closed").into(), false);
         }
         if let Some(why) = self.watch.refused(&p.key) {
             return (why.into(), true);
         }
         match self.next(l) {
-            Next::Close if sure && p.windows.len() > 1 => return (format!("{again} fecha as {} janelas", p.windows.len()), true),
-            Next::Close if sure => return (format!("{again} fecha"), true),
-            Next::Force if sure => return (format!("{again} força, sem salvar nada"), true),
-            Next::Force if self.was_asked(&p.key) => return ("ainda aberto. Dá para forçar".into(), true),
+            Next::Close if sure && p.windows.len() > 1 => return (tr!("{again} fecha as {} janelas", "{again} closes its {} windows", p.windows.len()), true),
+            Next::Close if sure => return (tr!("{again} fecha", "{again} closes it"), true),
+            Next::Force if sure => return (tr!("{again} força, sem salvar nada", "{again} forces it, saving nothing"), true),
+            Next::Force if self.was_asked(&p.key) => return (tr("ainda aberto. Dá para forçar", "still open. You can force it").into(), true),
             _ => {}
         }
-        let count = if p.all.len() == 1 { "1 processo".into() } else { format!("{} processos", p.all.len()) };
+        let count = if p.all.len() == 1 { tr("1 processo", "1 process").into() } else { tr!("{} processos", "{} processes", p.all.len()) };
         let kind = match p.guard {
-            Guard::Metal => " · este aqui",
-            Guard::Windows => " · do Windows",
-            Guard::Service => " · serviço",
-            _ if p.windows.is_empty() => " · sem janela",
+            Guard::Metal => tr(" · este aqui", " · this one"),
+            Guard::Windows => tr(" · do Windows", " · Windows"),
+            Guard::Service => tr(" · serviço", " · service"),
+            _ if p.windows.is_empty() => tr(" · sem janela", " · no window"),
             _ => "",
         };
         (count + kind, false)
@@ -193,7 +194,7 @@ impl Page {
 
     /// Why there are none
     pub fn why(&self) -> &'static str {
-        if self.watch.programs().is_empty() { "medindo..." } else { "nenhum programa aberto com esse nome" }
+        if self.watch.programs().is_empty() { tr("medindo...", "measuring...") } else { tr("nenhum programa aberto com esse nome", "no open program with that name") }
     }
 
     #[cfg(any(test, debug_assertions))]
@@ -257,7 +258,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
 fn line_of(s: &Panel, i: usize, l: &Line) -> El {
     let (page, p) = (&s.tasks, &l.program);
     let on = page.touched && i == s.picked;
-    let (about, loud) = page.about(l, on && s.sure, "de novo");
+    let (about, loud) = page.about(l, on && s.sure, tr("de novo", "again"));
     let line = |words: El, number: Option<El>| row().w_full().center_y().child(words.min_w(0.0).grow(1.0).truncate()).children(number);
     let other = if page.by == By::Cpu { By::Memory } else { By::Cpu };
     // What has to be read takes the place of the number that matters less
@@ -267,7 +268,7 @@ fn line_of(s: &Panel, i: usize, l: &Line) -> El {
     let end = el().key(format!("end-{i}")).size(24.0, 24.0).radius(radius() * 0.4).center();
     let end = match page.next(l) {
         Next::Nothing => end,
-        next => end.role("button").label(format!("{}: {}", if next == Next::Close { "Fechar" } else { "Forçar o fim" }, p.name)).hover_fill(raised())
+        next => end.role("button").label(format!("{}: {}", if next == Next::Close { tr("Fechar", "Close") } else { tr("Forçar o fim", "Force to end") }, p.name)).hover_fill(raised())
             .on_press(move |s: &mut Panel| {
                 pick(s, i);
                 s.tasks.press(i, &mut s.sure, false);
@@ -283,16 +284,16 @@ fn line_of(s: &Panel, i: usize, l: &Line) -> El {
 pub fn view(s: &Panel) -> El {
     let (x, page) = (s.hub.snap(), &s.tasks);
     // The same numbers as in the rings
-    let tab = |by: By, sign: &'static Icon, name: &'static str, share: f32| {
+    let tab = |by: By, sign: &'static Icon, name: Tr, share: f32| {
         let on = page.by == by;
         let color = if on { ink() } else { muted() };
-        let out = at_once(row().key(format!("by-{name}"))).role("tab").label(format!("Ordenar por {}", name.to_lowercase())).w(0.0).grow(1.0).h(32.0).px(8.0).gap(6.0).center_y().radius(radius() * 0.5)
+        let out = at_once(row().key(format!("by-{}", name.0))).role("tab").label(tr!("Ordenar por {}", "Sort by {}", name.now().to_lowercase())).w(0.0).grow(1.0).h(32.0).px(8.0).gap(6.0).center_y().radius(radius() * 0.5)
             .on_press(move |s: &mut Panel| sort(s, by))
-            .child(icon(sign, 13.0).color(color)).child(t(name, BODY, color).min_w(0.0).grow(1.0).truncate()).child(t(format!("{:.0}%", share * 100.0), STRONG, color));
+            .child(icon(sign, 13.0).color(color)).child(t(name.now(), BODY, color).min_w(0.0).grow(1.0).truncate()).child(t(format!("{:.0}%", share * 100.0), STRONG, color));
         if on { out.fill(raised()) } else { out.hover_fill(hover()) }
     };
     let tabs = row().w_full().gap(4.0).mb(6.0)
-        .child(tab(By::Cpu, &CHIP, "Processador", x.cpu.last().copied().unwrap_or(0.0))).child(tab(By::Memory, &MEMORY, "Memória", x.memory));
+        .child(tab(By::Cpu, &CHIP, Tr("Processador", "Processor"), x.cpu.last().copied().unwrap_or(0.0))).child(tab(By::Memory, &MEMORY, Tr("Memória", "Memory"), x.memory));
     let high = MOST as f32 * ROW;
     let mut list = el().key("programs").role("listbox").w_full().h(high).hit()
         .on_hover_change(|s: &mut Panel, on, _: &mut Tx| {
@@ -318,7 +319,7 @@ pub fn view(s: &Panel) -> El {
         }
     }
     let hint = |key: &'static str, what: &'static str| row().gap(6.0).child(t(key, SMALL, muted())).child(t(what, SMALL, faint()));
-    let hints = row().w_full().h(26.0).px(10.0).mt(4.0).gap(14.0).center_y().child(hint("enter", "ir até ele")).child(hint("del", "fechar")).child(hint("←→", "ordem"));
+    let hints = row().w_full().h(26.0).px(10.0).mt(4.0).gap(14.0).center_y().child(hint("enter", tr("ir até ele", "go to it"))).child(hint("del", tr("fechar", "close"))).child(hint("←→", tr("ordem", "order")));
     // They change every second, and each animation would keep the graphics card awake
     at_once(col().key("tasks")).w_full().padding(8.0).instant_changes().child(tabs).child(list).child(hints)
 }
@@ -499,5 +500,16 @@ mod tests {
         // Those have no button
         let i = rt.state.tasks.lines.iter().position(|l| l.program.guard == Guard::Windows).unwrap();
         assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some(&format!("end-{i}")) && e.role == "button"));
+    }
+
+    #[test]
+    fn it_counts_in_both_languages() {
+        let all = || {
+            let p = page(By::Cpu);
+            p.lines.iter().map(|l| p.about(l, false, "").0).collect::<Vec<_>>().join("|")
+        };
+        assert!(all().contains("1 processo") && all().contains(" processos"));
+        crate::settings::change(|s| s.language = 2);
+        assert!(all().contains("1 process ") && all().contains(" processes") && !all().contains("processo"), "{}", all());
     }
 }

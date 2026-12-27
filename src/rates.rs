@@ -132,7 +132,7 @@ impl Table {
         let (a, b) = (of(from)?, of(to)?);
         let date = a.1.into_iter().chain(b.1).min()?;
         let result = v / a.0 * b.0;
-        result.is_finite().then(|| (result, format!("{}/{}/{}", &date[8..], &date[5..7], &date[..4])))
+        result.is_finite().then(|| (result, crate::lang::full(date).unwrap_or_default()))
     }
 }
 

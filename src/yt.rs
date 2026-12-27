@@ -1,5 +1,6 @@
 //! YouTube in the spotlight: `/yt lofi` lists the videos, the pictures come in one by one and Enter
 //! plays in mpv. Everything slow runs in other threads.
+use crate::lang::tr;
 use crate::look::*;
 use crate::{folder, home, local, sys};
 use rune::{El, Image, ImageCache, SurfaceFit, Waker, el};
@@ -26,7 +27,7 @@ pub struct Video {
     pub id: String,
     pub title: String,
     pub about: String,
-    pub length: String, // "3:21", or "ao vivo"
+    pub length: String, // "3:21", or tr("ao vivo", "live")
 }
 
 #[derive(Default)]
@@ -215,7 +216,7 @@ pub fn curl() -> Command {
 
 /// The same question YouTube's page asks. None without an answer
 fn ask(query: &str) -> Option<Vec<Video>> {
-    let client = serde_json::json!({ "clientName": "WEB", "clientVersion": "2.20241201.00.00", "hl": "pt", "gl": "BR" });
+    let client = serde_json::json!({ "clientName": "WEB", "clientVersion": "2.20241201.00.00", "hl": tr("pt", "en"), "gl": tr("BR", "US") });
     // The last one is YouTube's filter for videos only: no channels or playlists
     let body = serde_json::json!({ "context": { "client": client }, "query": query, "params": "EgIQAQ==" });
     let mut child = curl()
@@ -269,7 +270,7 @@ fn read(v: &Value) -> Video {
         id: v["videoId"].as_str().unwrap_or_default().into(),
         title: text("title"),
         about: about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  "),
-        length: if length.is_empty() { "ao vivo".into() } else { length },
+        length: if length.is_empty() { tr("ao vivo", "live").into() } else { length },
     }
 }
 
@@ -280,7 +281,7 @@ fn ask_yt_dlp(query: &str) -> Vec<Video> {
     if let Ok(out) = c.stdout(Stdio::piped()).output() {
         for v in out.stdout.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()) {
             let text = |name: &str| v[name].as_str().unwrap_or_default().to_string();
-            let length = v["duration"].as_f64().map_or("ao vivo".into(), |s| clock(s as u64));
+            let length = v["duration"].as_f64().map_or(tr("ao vivo", "live").into(), |s| clock(s as u64));
             add(Video { id: text("id"), title: text("title"), about: text("channel"), length }, &mut videos);
         }
     }
@@ -331,7 +332,7 @@ fn conf() -> PathBuf {
     // Written once, and then it is the user's
     if !mine.exists() {
         let _ = std::fs::create_dir_all(local());
-        let _ = std::fs::write(&mine, include_str!("mpv.conf"));
+        let _ = std::fs::write(&mine, include_str!("mpv.conf").replace("slang=pt-BR,pt,en", tr("slang=pt-BR,pt,en", "slang=en")));
     }
     mine
 }

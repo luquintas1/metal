@@ -11,6 +11,9 @@
 //! `metal --shot out.png` draws the frozen screen of a screenshot over a made-up picture (`shot.rs`)
 #![windows_subsystem = "windows"]
 
+// Before the others, for its `tr!`
+#[macro_use]
+mod lang;
 mod bar;
 mod bunny;
 mod calc;
@@ -713,7 +716,7 @@ fn demo() -> hub::Snap {
         net: crate::net::Net { level: crate::net::Level::Internet, name: "Ethernet".into(), speed: 1_000_000_000, ip: "192.168.0.10".into(), router: "192.168.0.1".into(), ..Default::default() },
         quality: Some(quality::Quality { wait: 23, shake: 1, lost: 0 }),
         volume: Some((40, false)), battery: None,
-        date: "qui 24 dez".into(), time: "15:42".into(), focused: 3,
+        date: lang::date((4, 24, 12)), time: "15:42".into(), focused: 3,
         wm: Some(Wm { workspaces: vec![space("1", false, false), space("2", true, true), space("3", false, false)], ..Default::default() }),
         windows: vec![Window { handle: 3, title: "nvim ~/metal/src/main.rs".into(), app_id: String::new(), exe: r"C:\t\Terminal.exe".into() }],
         settings: Default::default(), update: None, pet: Default::default(), privacy: Default::default(),

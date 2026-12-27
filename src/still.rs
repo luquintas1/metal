@@ -1,5 +1,6 @@
 //! The frozen screen of `shot.rs`: what is picked on it, and how that is drawn. It knows nothing of
 //! windows. Everything is in pixels of the screen, which may be negative, and never in points.
+use crate::lang::Tr;
 use crate::{colors, settings, themes};
 use windows::Win32::Foundation::{COLORREF, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::*;
@@ -13,7 +14,7 @@ const ZOOM: f64 = 8.0;
 /// Inside the panel of the magnifier, and from it to the mouse
 const PAD: f64 = 8.0;
 const AWAY: f64 = 20.0;
-const HINT: &str = "Enter: tela  Esc: sair";
+const HINT: Tr = Tr("Enter: tela  Esc: sair", "Enter: screen  Esc: exit");
 
 pub fn size(r: &RECT) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
@@ -133,7 +134,7 @@ impl Look {
             let dc = CreateCompatibleDC(None);
             let old = SelectObject(dc, font);
             let mut most = SIZE::default();
-            for text in [HINT, "00000 × 00000"] {
+            for text in [HINT.now(), "00000 × 00000"] {
                 let mut size = SIZE::default();
                 let _ = GetTextExtentPoint32W(dc, &text.encode_utf16().collect::<Vec<_>>(), &mut size);
                 most = SIZE { cx: most.cx.max(size.cx), cy: most.cy.max(size.cy) };
@@ -305,7 +306,7 @@ impl Still {
         let (wide, tall) = size(&picked);
         let y = top + LINES * zoom + pad;
         write(to, part, (left, y), &format!("{wide} × {tall}"), look, look.ink);
-        write(to, part, (left, y + look.high), HINT, look, look.faint);
+        write(to, part, (left, y + look.high), HINT.now(), look, look.faint);
     }
 
     pub fn cut(&self, part: &RECT) -> Option<Cut> {

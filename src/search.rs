@@ -1,4 +1,5 @@
 //! What can be found: open windows, installed programs, what Windows brings with it, files in the user's folder and calculations.
+use crate::lang::tr;
 use crate::calc;
 use crate::open::Open;
 use crate::render::{Image, Row};
@@ -126,11 +127,11 @@ fn score_setting(s: &Setting, words: &[String]) -> Option<(i32, Vec<(usize, usiz
         Some(points / words.len() as i32 - (name.len() as i32 / 3).min(60) - 50)
     };
     let mixed = || {
-        let any = |w: &String| s.also.iter().chain([&s.item.folded]).any(|n| score_word(n, w, false).is_some_and(|p| p.0 >= 600));
+        let any = |w: &String| s.also.iter().chain([&s.item().folded, &s.other().folded]).any(|n| score_word(n, w, false).is_some_and(|p| p.0 >= 600));
         words.iter().all(any).then_some(400)
     };
-    let named = score(&s.item, words, true);
-    let other = s.also.iter().filter_map(|n| starts(n)).max().or_else(mixed).map(|p| (p, vec![]));
+    let named = score(s.item(), words, true);
+    let other = s.also.iter().chain([&s.other().folded]).filter_map(|n| starts(n)).max().or_else(mixed).map(|p| (p, vec![]));
     match (named, other) {
         (Some(a), Some(b)) => Some(if b.0 > a.0 { b } else { a }),
         (a, b) => a.or(b),
@@ -165,7 +166,7 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
     let mut out = vec![];
     if let Some(r) = calc::eval(query) {
         out.push(Found {
-            row: Row { title: format!("= {r}"), sub: "Enter copia o resultado".into(), icon: "\u{E8EF}".into(), bold: vec![] },
+            row: Row { title: format!("= {r}"), sub: tr("Enter copia o resultado", "Enter copies the result").into(), icon: "\u{E8EF}".into(), bold: vec![] },
             action: Action::Copy(r),
         });
     }
@@ -196,7 +197,7 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
     }
     let order = |a: &Hit, b: &Hit| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2));
     // After the programs, before the files
-    let each = |(i, s): (usize, &Setting)| score_setting(s, &words).map(|(p, marks)| (p + 250 + used(&s.item.action), 3, i, marks, 0));
+    let each = |(i, s): (usize, &Setting)| score_setting(s, &words).map(|(p, marks)| (p + 250 + used(&s.item().action), 3, i, marks, 0));
     let mut settings: Vec<Hit> = index.settings.iter().enumerate().filter_map(each).collect();
     settings.sort_unstable_by(order);
     settings.truncate(MAX_SETTINGS);
@@ -212,25 +213,26 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
     for (_, kind, i, marks, n) in hits.into_iter().take(room) {
         if kind == 2 {
             let (w, item) = (&open[i], &open[i].names[n]);
-            let sub = format!("Já aberta no workspace {} · {}", w.workspace, w.title);
+            // With `/janelas` off there is no workspace to tell
+            let sub = if w.workspace.is_empty() { tr!("Já aberta · {}", "Already open · {}", w.title) } else { tr!("Já aberta no workspace {} · {}", "Already open in workspace {} · {}", w.workspace, w.title) };
             out.push(Found { row: Row { title: item.name.clone(), sub, icon: w.icon.clone(), bold: bold(item, marks) }, action: item.action.clone() });
             continue;
         }
         let item = match kind {
-            3 => &index.settings[i].item,
+            3 => index.settings[i].item(),
             1 => &index.apps[i],
             _ => &index.files[i],
         };
         let (sub, icon) = match &item.action {
             Action::File(p) => (place(p, home), icon_key(p, item.folder)),
             Action::Setting(target) => (system::place(target).into(), system::icon(target)),
-            Action::App(id) if open.iter().any(|w| w.app.as_ref() == Some(id)) => ("Abrir de novo".into(), format!("app:{id}")),
-            a => ("Aplicativo".into(), format!("app:{}", key(a))),
+            Action::App(id) if open.iter().any(|w| w.app.as_ref() == Some(id)) => (tr("Abrir de novo", "Open again").into(), format!("app:{id}")),
+            a => (tr("Aplicativo", "Program").into(), format!("app:{}", key(a))),
         };
         out.push(Found { row: Row { title: item.name.clone(), sub, icon, bold: bold(item, marks) }, action: item.action.clone() });
     }
     out.push(Found {
-        row: Row { title: query.into(), sub: "Pesquisar no Google".into(), icon: "\u{E774}".into(), bold: vec![] },
+        row: Row { title: query.into(), sub: tr("Pesquisar no Google", "Search on Google").into(), icon: "\u{E774}".into(), bold: vec![] },
         action: Action::Web(query.into()),
     });
     out
@@ -239,7 +241,7 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
 fn place(p: &Path, home: &Path) -> String {
     let dir = p.parent().unwrap_or(p);
     match dir.strip_prefix(home) {
-        Ok(r) if r.as_os_str().is_empty() => "Pasta pessoal".into(),
+        Ok(r) if r.as_os_str().is_empty() => tr("Pasta pessoal", "Home folder").into(),
         Ok(r) => r.to_string_lossy().replace('\\', " › "),
         _ => dir.to_string_lossy().into_owned(),
     }
@@ -470,5 +472,15 @@ mod tests {
     fn respects_the_limit() {
         let index = Index { apps: (0..50).map(|i| app(&format!("app {i}"))).collect(), ..Default::default() };
         assert_eq!(search(&index, &[], &HashMap::new(), "app", Path::new("C:\\"), 6).len(), 6);
+    }
+
+    #[test]
+    fn finds_the_settings_in_both_languages() {
+        let index = Index { settings: system::load(), ..Default::default() };
+        let first = |q: &str| search(&index, &[], &HashMap::new(), q, Path::new(r"C:\u"), 6).remove(0).row;
+        assert!(["gerenciador de tarefas", "task manager", "taskmgr"].iter().all(|q| first(q).title == "Gerenciador de Tarefas"));
+        crate::settings::change(|s| s.language = 2);
+        assert!(["gerenciador de tarefas", "task manager", "taskmgr"].iter().all(|q| first(q).title == "Task Manager"));
+        assert_eq!((first("dark mode").title, first("dark mode").sub), ("Colors".into(), "Windows Settings".into()));
     }
 }

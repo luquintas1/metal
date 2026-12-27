@@ -4,6 +4,7 @@
 //!
 //! The camera has no switch here. Windows only asks for permission when a program opens it, and
 //! programs of the desktop may get around even that: a switch would say "off" with the camera on.
+use crate::lang::tr;
 use crate::bar::Bar;
 use crate::hub::{Hub, Snap};
 use crate::look::*;
@@ -139,22 +140,22 @@ pub fn sign(x: &Snap, roomy: bool) -> Option<El> {
         let out = el().key(key).role("button").label(label).size(24.0, 18.0).radius(radius() * 0.4).center().child(icon(what, 13.0).color(if open { bg() } else { accent() }));
         if open { out.fill(accent()) } else { out.border(1.0, accent()) }
     };
-    let mut out = row().key("privacy").role("group").label("Microfone e câmera em uso").h(22.0).px(3.0).gap(5.0).radius(radius() * 0.5).center_y().fill(raised())
+    let mut out = row().key("privacy").role("group").label(tr("Microfone e câmera em uso", "Microphone and camera in use")).h(22.0).px(3.0).gap(5.0).radius(radius() * 0.5).center_y().fill(raised())
         .on_secondary_press(|s: &mut Bar, _: PointerPress, _| show(s));
     if mic || l.fresh {
-        let by = if mic { format!(", em uso por {}", l.names(|u| u.mic)) } else { String::new() };
-        let label = if muted { format!("Microfone mudo{by}. Ligar") } else { format!("Microfone ligado{by}. Silenciar") };
+        let by = if mic { tr!(", em uso por {}", ", in use by {}", l.names(|u| u.mic)) } else { String::new() };
+        let label = if muted { tr!("Microfone mudo{by}. Ligar", "Microphone muted{by}. Turn on") } else { tr!("Microfone ligado{by}. Silenciar", "Microphone on{by}. Mute") };
         out = out.child(cell("privacy-mic", label, if muted { &MIC_OFF } else { &MIC }, !muted).on_press(move |s: &mut Bar| {
             mute(!muted);
             s.hub.restyle();
         }));
     }
     if camera {
-        out = out.child(cell("privacy-camera", format!("Câmera em uso por {}", l.names(|u| u.camera)), &CAMERA, true).on_press(show));
+        out = out.child(cell("privacy-camera", tr!("Câmera em uso por {}", "Camera in use by {}", l.names(|u| u.camera)), &CAMERA, true).on_press(show));
     }
-    let who = if mic || camera { l.names(|_| true) } else if muted { "mudo".into() } else { "ligado".into() };
+    let who = if mic || camera { l.names(|_| true) } else if muted { tr("mudo", "muted").into() } else { tr("ligado", "on").into() };
     let width = if roomy { 120.0 } else { 64.0 };
-    Some(pops(out.child(row().key("privacy-who").role("button").label(format!("Quem usa: {who}")).h_full().pr(6.0).center_y().on_press(show)
+    Some(pops(out.child(row().key("privacy-who").role("button").label(tr!("Quem usa: {who}", "In use by: {who}")).h_full().pr(6.0).center_y().on_press(show)
         .child(t(who, BODY, ink()).max_w(width * zoom()).truncate()))))
 }
 
@@ -185,7 +186,7 @@ fn user(s: &Panel, x: &Snap, what: &str, u: &User) -> El {
     let out = at_once(row().key(format!("{what}-{}", u.at))).w_full().h(32.0).px(8.0).gap(10.0).center_y().radius(radius() * 0.4)
         .child(dock::picture(&s.hub, &u.icon, &u.name, 18.0)).child(t(u.name.clone(), BODY, ink()).min_w(0.0).grow(1.0).truncate());
     let Some(to) = to else { return out };
-    out.role("button").label(format!("Ir para {}", u.name)).hover_fill(hover()).child(t("ir", SMALL, faint())).on_press(move |s: &mut Panel, tx: &mut Tx| {
+    out.role("button").label(tr!("Ir para {}", "Go to {}", u.name)).hover_fill(hover()).child(t(tr("ir", "go"), SMALL, faint())).on_press(move |s: &mut Panel, tx: &mut Tx| {
         dock::go(&s.hub.snap(), to);
         tx.close_window();
     })
@@ -200,32 +201,32 @@ pub fn view(s: &Panel) -> El {
     };
     let (mic, muted) = (l.mic(), l.muted());
     let title = match (l.mics.0, muted, mic) {
-        (0, _, false) => "Nenhum microfone",
-        (_, true, _) => "Microfone mudo",
-        (_, _, true) => "Microfone em uso",
-        _ => "Microfone livre",
+        (0, _, false) => tr("Nenhum microfone", "No microphone"),
+        (_, true, _) => tr("Microfone mudo", "Microphone muted"),
+        (_, _, true) => tr("Microfone em uso", "Microphone in use"),
+        _ => tr("Microfone livre", "Microphone not in use"),
     };
     let about = match l.mics {
-        (all, some) if some > 0 && some < all => format!("Mudo em {some} de {all}"),
-        (_, _) if muted && mic => "Mudo no Windows, para todos".into(),
-        (_, _) if muted => "Continua assim quando alguém for usar".into(),
+        (all, some) if some > 0 && some < all => tr!("Mudo em {some} de {all}", "Muted in {some} of {all}"),
+        (_, _) if muted && mic => tr("Mudo no Windows, para todos", "Muted in Windows, for everyone").into(),
+        (_, _) if muted => tr("Continua assim quando alguém for usar", "Stays that way when something uses it").into(),
         (_, _) if mic => String::new(),
-        _ => "Ninguém está usando".into(),
+        _ => tr("Ninguém está usando", "Nothing is using it").into(),
     };
     let head = quick::head(if muted { &MIC_OFF } else { &MIC }, mic && !muted, title, about, ink());
-    let turn = (l.mics.0 > 0).then(|| el().key("privacy-turn").role("switch").label("Microfone").h(36.0).pl(8.0).center().hit()
+    let turn = (l.mics.0 > 0).then(|| el().key("privacy-turn").role("switch").label(tr("Microfone", "Microphone")).h(36.0).pl(8.0).center().hit()
         .on_press(move |s: &mut Panel| {
             mute(!muted);
             s.hub.restyle();
         }).child(switch(!muted)));
     let first = quick::card("privacy-mic").child(row().key("head").w_full().center_y().child(el().grow(1.0).min_w(0.0).child(head)).children(turn))
         .children(list("mic", |u| u.mic))
-        .child(row().key("page").child(button("privacy-mic-page", "Permissões ↗", false, web("ms-settings:privacy-microphone"))));
+        .child(row().key("page").child(button("privacy-mic-page", tr("Permissões ↗", "Permissions ↗"), false, web("ms-settings:privacy-microphone"))));
     let camera = l.camera();
-    let about = if camera { "Só quem está usando pode desligar" } else { "Ninguém está usando" };
-    let second = quick::card("privacy-camera").child(quick::head(&CAMERA, camera, if camera { "Câmera em uso" } else { "Câmera livre" }, about.into(), ink()).key("head"))
+    let about = if camera { tr("Só quem está usando pode desligar", "Only its program can turn it off") } else { tr("Ninguém está usando", "Nothing is using it") };
+    let second = quick::card("privacy-camera").child(quick::head(&CAMERA, camera, if camera { tr("Câmera em uso", "Camera in use") } else { tr("Câmera livre", "Camera not in use") }, about.into(), ink()).key("head"))
         .children(list("camera", |u| u.camera))
-        .child(row().key("page").child(button("privacy-camera-page", "Permissões ↗", false, web("ms-settings:privacy-webcam"))));
+        .child(row().key("page").child(button("privacy-camera-page", tr("Permissões ↗", "Permissions ↗"), false, web("ms-settings:privacy-webcam"))));
     at_once(col().key("privacy")).w_full().padding(12.0).gap(10.0).child(first).child(second)
 }
 

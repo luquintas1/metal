@@ -1,6 +1,7 @@
 //! How good the internet is: every few seconds it asks a server that is close to everyone (1.1.1.1, the
 //! same as `ping`) for an answer. What counts is how long that takes, how much this varies, and
 //! how many never come back. Turned off in the settings, it asks nothing.
+use crate::lang::tr;
 use crate::net::{Level, Net};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -41,10 +42,10 @@ impl Quality {
 
     pub fn word(&self) -> &'static str {
         match self.score() {
-            s if s >= 0.8 => "ótima",
-            s if s >= 0.55 => "boa",
-            s if s >= 0.3 => "fraca",
-            _ => "ruim",
+            s if s >= 0.8 => tr("ótima", "great"),
+            s if s >= 0.55 => tr("boa", "good"),
+            s if s >= 0.3 => tr("fraca", "weak"),
+            _ => tr("ruim", "bad"),
         }
     }
 
