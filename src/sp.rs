@@ -112,6 +112,20 @@ pub fn has_key() -> bool {
     folder().join(r"data\credentials\api_key").exists()
 }
 
+#[cfg(not(test))]
+fn configured() -> bool {
+    has_soloist() && has_key()
+}
+
+/// Tests give the same on a computer without Soloist
+#[cfg(test)]
+fn configured() -> bool {
+    CONFIGURED.get()
+}
+
+#[cfg(test)]
+thread_local!(static CONFIGURED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) });
+
 /// Whether someone has already entered in the browser
 pub fn has_account() -> bool {
     folder().with_file_name("spotify").join("credentials.json").exists()
@@ -188,7 +202,7 @@ impl Spotify {
 
     /// Something that is done in the settings, and not in the browser
     pub fn needs_setup(&self) -> bool {
-        !has_soloist() || !has_key() || self.expired()
+        !configured() || self.expired()
     }
 
     pub fn expired(&self) -> bool {
@@ -549,6 +563,10 @@ mod tests {
         let sp = asked("");
         sp.take(&json!({ "is": "login", "state": "out" }));
         assert!(sp.needs_login() && sp.why().starts_with("Conectar"));
+        // Without Soloist or its key there is nowhere to enter yet
+        CONFIGURED.set(false);
+        assert!(sp.why().starts_with("Falta configurar"));
+        CONFIGURED.set(true);
         sp.take(&json!({ "is": "login", "state": "setup", "why": "Falta a chave" }));
         assert!(sp.needs_login() && sp.why() == "Falta a chave");
         sp.clear();
