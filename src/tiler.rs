@@ -280,6 +280,13 @@ fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
+/// Whether Windows does not let us change it: the program runs as administrator, and metal does not.
+/// It is asked for a change that changes nothing, only to see the answer
+fn locked(id: Id) -> bool {
+    let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS;
+    unsafe { SetWindowPos(win(id), None, 0, 0, 0, 0, how) }.is_err_and(|e| e.code() == ERROR_ACCESS_DENIED.to_hresult())
+}
+
 /// Windows that are left alone (`None`), and the small ones that float
 fn rule(id: Id) -> Option<State> {
     let (_, exe) = open::owner(win(id));
@@ -295,7 +302,7 @@ fn rule(id: Id) -> Option<State> {
         "powerpnt.exe" => class != "PPTFrameClass",
         _ => title == "Command Palette" || (title_has("picture in picture") && (class.starts_with("Chrome_WidgetWin") || class.starts_with("Mozilla"))),
     };
-    if alone {
+    if alone || locked(id) {
         return None;
     }
     let style = unsafe { GetWindowLongPtrW(win(id), GWL_STYLE) } as u32;
