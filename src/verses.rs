@@ -4,6 +4,7 @@
 #[cfg(any(test, debug_assertions))]
 use crate::island;
 use crate::island::Island;
+use crate::lang::tr;
 use crate::look::*;
 use crate::lyrics::{self, Line, Words};
 use crate::media::{Order, Track};
@@ -94,7 +95,7 @@ pub fn glide(tx: &mut Tx) {
 pub fn button(s: &Island) -> Option<El> {
     let on = s.verses.on;
     s.snap.settings.lyrics.then(|| {
-        el().key("lyrics").role("button").label(if on { "Esconder a letra" } else { "Mostrar a letra" }).size(30.0, 28.0).radius(radius() * 0.5).center()
+        el().key("lyrics").role("button").label(if on { tr("Esconder a letra", "Hide the lyrics") } else { tr("Mostrar a letra", "Show the lyrics") }).size(30.0, 28.0).radius(radius() * 0.5).center()
             .fill(if on { raised() } else { flat() }).hover_fill(raised()).press_scale(0.92)
             .on_press(|s: &mut Island, tx: &mut Tx| {
                 s.verses.on = !s.verses.on;
@@ -114,15 +115,15 @@ pub fn view(s: &Island) -> Option<El> {
             list(v).child(room()).children(lines.iter().enumerate().map(|(i, l)| line(v, track, i, l))).child(room())
         }
         Words::Plain(lines) => {
-            let about = t("esta letra não acompanha a música", SMALL, faint()).py(10.0);
+            let about = t(tr("esta letra não acompanha a música", "these lyrics don't follow the song"), SMALL, faint()).py(10.0);
             list(v).child(about).children(lines.iter().map(|l| t(l.clone(), BODY, muted()).w_full().px(24.0).min_h(20.0).py(2.0).wrap().align(Align::Center))).child(el().h(16.0))
         }
         other => {
             let (sign, says) = match other {
-                Words::Looking => ("", "procurando a letra..."),
+                Words::Looking => ("", tr("procurando a letra...", "looking for the lyrics...")),
                 Words::Instrumental => ("♪", "instrumental"),
-                Words::Missing => ("", "sem letra para esta música"),
-                _ => ("", "o LRCLIB não respondeu"),
+                Words::Missing => ("", tr("sem letra para esta música", "no lyrics for this song")),
+                _ => ("", tr("o LRCLIB não respondeu", "LRCLIB didn't answer")),
             };
             row().w_full().h(v.tall - 1.0).gap(8.0).center().children((!sign.is_empty()).then(|| t(sign, BODY, accent()))).child(t(says, SMALL, faint()))
         }
@@ -163,7 +164,7 @@ fn line(v: &Verses, track: &Track, i: usize, l: &Line) -> El {
         return out;
     }
     let to = l.at;
-    out.role("button").label(if pause { "Ir para a pausa".to_string() } else { l.text.clone() }).hover_fill(hover()).on_press(move |s: &mut Island, tx: &mut Tx| {
+    out.role("button").label(if pause { tr("Ir para a pausa", "Go to the break").to_string() } else { l.text.clone() }).hover_fill(hover()).on_press(move |s: &mut Island, tx: &mut Tx| {
         s.verses.reading = None;
         s.live.order(Order::Seek(to));
         tx.request_poll();

@@ -1,6 +1,7 @@
 //! Whether there is internet, through what, and what is connected by Bluetooth. It only asks Windows
 //! what it already knows. Only the panel (`quick.rs`) makes it look for Wi-Fi, turn things on and off
 //! and go to another network.
+use crate::lang::{Said, Tr, tr};
 use crate::radios;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -74,7 +75,7 @@ pub struct Net {
     pub wifi: Option<Wifi>,
     pub bluetooth: Option<Bluetooth>,
     /// What could not be done
-    pub why: Option<String>,
+    pub why: Option<Said>,
 }
 
 // ---- The network ----
@@ -409,7 +410,7 @@ fn bluetooth(on: bool) -> Bluetooth {
         if find != 0 {
             loop {
                 let name = wide(&d.name);
-                out.devices.push((if name.is_empty() { "Sem nome".into() } else { name }, d.connected != 0));
+                out.devices.push((if name.is_empty() { tr("Sem nome", "No name").into() } else { name }, d.connected != 0));
                 if BluetoothFindNextDevice(find, &mut d) == 0 {
                     break;
                 }
@@ -447,12 +448,14 @@ pub fn tell(order: Order) {
     }
 }
 
+pub const DENIED: Tr = Tr("O Windows não deixou. Veja Ajustes, Privacidade, Rádios", "Windows didn't allow it. See Settings, Privacy, Radios");
+
 /// Why it could not be done
-fn obey(order: &Order) -> Option<String> {
+fn obey(order: &Order) -> Option<Said> {
     let turned = |kind, on| match radios::turn(kind, on) {
         Ok(true) => None,
-        Ok(false) => Some("O Windows não deixou. Veja Ajustes, Privacidade, Rádios".to_string()),
-        Err(e) => Some(e.message()),
+        Ok(false) => Some(DENIED.into()),
+        Err(e) => Some(Said::Theirs(e.message())),
     };
     match order {
         Order::Look => {
@@ -465,7 +468,7 @@ fn obey(order: &Order) -> Option<String> {
         Order::Bluetooth(on) => turned(radios::BLUETOOTH, *on),
         Order::Join(name) => {
             let done = Client::new().is_some_and(|c| c.card().is_some_and(|card| c.join(&card, name)));
-            (!done).then(|| format!("Não deu para entrar em {name}"))
+            (!done).then(|| Said::About(Tr("Não deu para entrar em {}", "Couldn't join {}"), name.clone()))
         }
     }
 }

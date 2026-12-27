@@ -1,4 +1,5 @@
 //! The spotlight: programs, windows, the settings of Windows, files, calculations and commands that start with "/".
+use crate::lang::{Tr, tr};
 use crate::clip::{self, Clip, Press};
 use crate::frost::{self, Place};
 use crate::hub::{Hub, Snap};
@@ -26,26 +27,34 @@ pub const SIZE: (f32, f32) = (700.0, {
 });
 const ROWS: usize = 8;
 
-/// Name, what it does, whether it asks again before doing it
-const COMMANDS: [(&str, &str, bool); 17] = [
-    ("/yt", "Busca vídeos no YouTube. Ex.: /yt lofi", false),
-    ("/timer", "Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", false),
-    ("/sp", "Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", false),
-    ("/stremio", "Filmes e séries dos seus addons. Ex.: /stremio matrix, /stremio addons", false),
-    ("/twitter", "Abre o X em uma janela própria", false),
-    ("/coelho", "Abre a casinha do coelhinho: comida, banho, sono e o jogo", false),
-    ("/config", "Tema, cor, cantos, espaço entre janelas e o que o metal mostra", false),
-    ("/spotify", "Configura o Spotify: a chave do Soloist e a sua conta", false),
-    ("/rede", "Mostra se há internet, o Bluetooth, o volume e os interruptores", false),
-    ("/processos", "Quanto cada programa usa, e fecha um. Ex.: /processos chrome", false),
-    ("/janelas", "Liga ou desliga a organização automática das janelas", false),
-    ("/barra", "Mostra ou esconde a barra do Windows", false),
-    ("/bloquear", "Bloqueia a sessão", false),
-    ("/suspender", "Suspende o computador", false),
-    ("/reiniciar", "Reinicia o computador", true),
-    ("/desligar", "Desliga o computador", true),
-    ("/sair", "Fecha o metal e devolve a barra do Windows", false),
+/// Name, what it does, whether it asks again before doing it. The first name is the one `run` knows
+const COMMANDS: [(Tr, Tr, bool); 17] = [
+    (Tr::same("/yt"), Tr("Busca vídeos no YouTube. Ex.: /yt lofi", "Finds videos on YouTube. E.g. /yt lofi"), false),
+    (Tr::same("/timer"), Tr("Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", "Counts down on the island. E.g. /timer 10, /timer 1h30. 0 stops it"), false),
+    (Tr::same("/sp"), Tr("Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", "Plays Spotify songs without opening Spotify. E.g. /sp tim maia"), false),
+    (Tr::same("/stremio"), Tr("Filmes e séries dos seus addons. Ex.: /stremio matrix, /stremio addons", "Movies and series from your addons. E.g. /stremio matrix, /stremio addons"), false),
+    (Tr::same("/twitter"), Tr("Abre o X em uma janela própria", "Opens X in a window of its own"), false),
+    (Tr("/coelho", "/bunny"), Tr("Abre a casinha do coelhinho: comida, banho, sono e o jogo", "Opens the bunny's little house: food, bath, sleep and the game"), false),
+    (Tr::same("/config"), Tr("Tema, cor, cantos, espaço entre janelas e o que o metal mostra", "Theme, color, corners, space between windows and what metal shows"), false),
+    (Tr::same("/spotify"), Tr("Configura o Spotify: a chave do Soloist e a sua conta", "Sets up Spotify: the Soloist key and your account"), false),
+    (Tr("/rede", "/network"), Tr("Mostra se há internet, o Bluetooth, o volume e os interruptores", "Shows the internet, Bluetooth, the volume and the switches"), false),
+    (Tr("/processos", "/processes"), Tr("Quanto cada programa usa, e fecha um. Ex.: /processos chrome", "What each program uses, and closes one. E.g. /processes chrome"), false),
+    (Tr("/janelas", "/windows"), Tr("Liga ou desliga a organização automática das janelas", "Turns the automatic arranging of windows on or off"), false),
+    (Tr("/barra", "/taskbar"), Tr("Mostra ou esconde a barra do Windows", "Shows or hides the Windows taskbar"), false),
+    (Tr("/bloquear", "/lock"), Tr("Bloqueia a sessão", "Locks the session"), false),
+    (Tr("/suspender", "/sleep"), Tr("Suspende o computador", "Puts the computer to sleep"), false),
+    (Tr("/reiniciar", "/restart"), Tr("Reinicia o computador", "Restarts the computer"), true),
+    (Tr("/desligar", "/shutdown"), Tr("Desliga o computador", "Shuts the computer down"), true),
+    (Tr("/sair", "/quit"), Tr("Fecha o metal e devolve a barra do Windows", "Closes metal and brings the Windows taskbar back"), false),
 ];
+
+/// The ones that start like this, in the language of Metal. The names in the other one work too, but
+/// only when they are what was meant
+fn commands(query: &str) -> Vec<usize> {
+    let named = |name: fn(Tr) -> &'static str| (0..COMMANDS.len()).filter(|&i| name(COMMANDS[i].0).starts_with(query)).collect::<Vec<_>>();
+    let ours = named(Tr::now);
+    if ours.is_empty() { named(Tr::other) } else { ours }
+}
 
 pub struct Spot {
     pub hub: Arc<Hub>,
@@ -305,7 +314,8 @@ pub fn refresh(s: &mut Spot) {
     let query = s.query.text.trim().to_lowercase();
     if query.starts_with('/') {
         let query = if timing(&query).is_some() { "/timer" } else { &query };
-        s.commands = (0..COMMANDS.len()).filter(|&i| COMMANDS[i].0.starts_with(query) && (sp::there() || !COMMANDS[i].0.starts_with("/sp"))).collect();
+        s.commands = commands(query);
+        s.commands.retain(|&i| sp::there() || !COMMANDS[i].0.0.starts_with("/sp"));
         return;
     }
     let index = s.index.read().unwrap().clone();
@@ -384,9 +394,10 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             return;
         }
         let time = timing(&s.query.text).and_then(timer::parse);
+        let (name, shown) = (name.0, name.now());
         if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/processos" || name == "/timer" && time.is_none() {
             // Ready for what to look for, or for how long
-            s.query = TextEdit::new(format!("{name} "));
+            s.query = TextEdit::new(format!("{shown} "));
             s.query.focused = true;
             return refresh(s);
         }
@@ -561,7 +572,7 @@ fn why(text: String) -> El {
 fn videos(s: &Spot) -> El {
     let (all, waiting) = s.yt.videos();
     if all.is_empty() {
-        return why(if waiting { "buscando..." } else { "nenhum vídeo encontrado, ou o YouTube não respondeu" }.into());
+        return why(if waiting { tr("buscando...", "searching...") } else { tr("nenhum vídeo encontrado, ou o YouTube não respondeu", "no videos found, or YouTube didn't answer") }.into());
     }
     let first = (s.picked + 1).saturating_sub(yt::SHOWN);
     let rows = all.iter().enumerate().skip(first).take(yt::SHOWN)
@@ -601,7 +612,7 @@ fn films(s: &Spot) -> El {
     }
     let first = (s.picked + 1).saturating_sub(yt::SHOWN);
     let rows = all.iter().enumerate().skip(first).take(yt::SHOWN).map(|(i, r)| {
-        let side = if s.sure && i == s.picked { "enter de novo remove" } else { &r.side };
+        let side = if s.sure && i == s.picked { tr("enter de novo remove", "enter again removes it") } else { &r.side };
         choice(s, i, yt::ROW, &r.title).child(s.stremio.picture(r)).child(words(s, i, &r.title, &r.about)).child(t(side, SMALL, faint()))
     });
     list(s.picked - first, yt::ROW).opacity(if stale { 0.4 } else { 1.0 }).children(rows.collect::<Vec<_>>())
@@ -615,7 +626,7 @@ fn programs(s: &Spot) -> El {
     let first = (s.picked + 1).saturating_sub(ROWS);
     let rows = s.tasks.lines.iter().enumerate().skip(first).take(ROWS).map(|(i, l)| {
         let (on, p) = (i == s.picked, &l.program);
-        let (about, loud) = s.tasks.about(l, on && s.sure, "enter de novo");
+        let (about, loud) = s.tasks.about(l, on && s.sure, tr("enter de novo", "enter again"));
         choice(s, i, ROW, &p.name).child(dock::picture(&s.hub, &p.icon, &p.name, 20.0)).child(tasks::name(l, on).truncate())
             .child(t(about, SMALL, if loud { accent() } else { faint() }).grow(1.0).truncate()).child(tasks::number(l, tasks::By::Cpu, true)).child(tasks::number(l, tasks::By::Memory, false))
     });
@@ -635,10 +646,10 @@ fn copied(s: &Spot) -> El {
             .on_press(move |s: &mut Spot, tx: &mut Tx| {
                 clicked(s, i, go, tx);
             }).child(sign);
-        let line = choice(s, i, yt::ROW, &e.title).child(e.picture()).child(words(s, i, &e.title, &e.about()));
+        let line = choice(s, i, yt::ROW, &e.title()).child(e.picture()).child(words(s, i, &e.title(), &e.about()));
         if i == s.picked {
-            line.child(button("pin", if e.pinned { "Desafixar" } else { "Fixar" }, Clip::pin, clip::pin_icon(e.pinned)))
-                .child(button("forget", "Apagar do histórico", Clip::remove, icon(&CLOSE, 11.0).color(faint())))
+            line.child(button("pin", if e.pinned { tr("Desafixar", "Unpin") } else { tr("Fixar", "Pin") }, Clip::pin, clip::pin_icon(e.pinned)))
+                .child(button("forget", tr("Apagar do histórico", "Remove from the history"), Clip::remove, icon(&CLOSE, 11.0).color(faint())))
         } else if e.pinned {
             line.child(at_once(el()).size(26.0, 26.0).center().child(clip::pin_icon(true)))
         } else {
@@ -659,16 +670,16 @@ fn hint(key: &'static str, what: &'static str) -> El {
 /// Of the history, with the way to empty it at the end
 fn kept_hints(s: &Spot) -> Vec<El> {
     let pinned = s.clip.shown.get(s.picked).is_some_and(|e| e.pinned);
-    let mut out = vec![hint("enter", if s.clip.pastes() { "colar" } else { "copiar" })];
+    let mut out = vec![hint("enter", if s.clip.pastes() { tr("colar", "paste") } else { tr("copiar", "copy") })];
     if s.clip.full {
-        out.push(at_once(t("não cabe mais nenhum fixado", SMALL, accent())));
+        out.push(at_once(t(tr("não cabe mais nenhum fixado", "no room for more pinned ones"), SMALL, accent())));
     } else {
-        out.extend([hint("ctrl+p", if pinned { "desafixar" } else { "fixar" }), hint("del", "apagar"), hint("esc", "voltar")]);
+        out.extend([hint("ctrl+p", if pinned { tr("desafixar", "unpin") } else { tr("fixar", "pin") }), hint("del", tr("apagar", "remove")), hint("esc", tr("voltar", "back"))]);
     }
     out.push(at_once(el()).grow(1.0));
     if s.clip.shown.iter().any(|e| !e.pinned) {
-        let (text, color) = if s.clip.sure { ("limpar mesmo?", accent()) } else { ("limpar tudo", faint()) };
-        out.push(at_once(row().key("clear")).role("button").label("Limpar o histórico").h(22.0).px(8.0).center_y().radius(radius() * 0.3).hover_fill(hover())
+        let (text, color) = if s.clip.sure { (tr("limpar mesmo?", "really clear?"), accent()) } else { (tr("limpar tudo", "clear all"), faint()) };
+        out.push(at_once(row().key("clear")).role("button").label(tr("Limpar o histórico", "Clear the history")).h(22.0).px(8.0).center_y().radius(radius() * 0.3).hover_fill(hover())
             .on_press(|s: &mut Spot, tx: &mut Tx| {
                 clicked(s, 0, |c, _| c.clear(), tx);
             }).child(at_once(t(text, SMALL, color))));
@@ -677,9 +688,9 @@ fn kept_hints(s: &Spot) -> Vec<El> {
 }
 
 pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
-    let field = text_input(&s.query, sized(LARGE.lh(24.0))).key("query").label("Pesquisar").single_line().grow(1.0)
+    let field = text_input(&s.query, sized(LARGE.lh(24.0))).key("query").label(tr("Pesquisar", "Search")).single_line().grow(1.0)
         .color(ink()).caret_color(accent())
-        .placeholder(if s.clip.open { "o que você copiou" } else { "apps, janelas, configurações, arquivos, contas ou /comandos" }, faint())
+        .placeholder(if s.clip.open { tr("o que você copiou", "what you copied") } else { tr("apps, janelas, configurações, arquivos, contas ou /comandos", "apps, windows, settings, files, math or /commands") }, faint())
         .on_edit(|s: &mut Spot| &mut s.query)
         .on_input_key(on_key)
         .on_input_change(on_change)
@@ -710,25 +721,24 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
                 Action::Web(_) => glyph("?"),
                 _ => dock::picture(&s.hub, &f.row.icon, &f.row.title, 20.0),
             };
-            // With `/janelas` off there is no workspace to tell
-            list = list.child(line_of(s, i, icon, &f.row.title, f.row.sub.replace(" no workspace  ·", " ·")));
+            list = list.child(line_of(s, i, icon, &f.row.title, f.row.sub.clone()));
         }
         for (i, &c) in s.commands.iter().enumerate() {
             let (name, what, _) = COMMANDS[c];
             let sub = match timing(&s.query.text).and_then(timer::parse) {
-                Some(time) if time.is_zero() => "Para o timer".into(),
-                Some(time) => format!("Começa a contar {}", timer::show(time)),
-                None if s.sure && i == s.picked => "Enter de novo confirma".into(),
-                None => what.to_string(),
+                Some(time) if time.is_zero() => tr("Para o timer", "Stops the timer").into(),
+                Some(time) => tr!("Começa a contar {}", "Starts a timer of {}", timer::show(time)),
+                None if s.sure && i == s.picked => tr("Enter de novo confirma", "Enter again confirms").into(),
+                None => what.into(),
             };
-            list = list.child(line_of(s, i, glyph("/"), &name[1..], sub));
+            list = list.child(line_of(s, i, glyph("/"), &name.now()[1..], sub));
         }
         panel = panel.child(at_once(rule().key("list-rule"))).child(list);
     }
     panel = panel.child(rule().key("hints-rule")).child(
         row().key("hints").w_full().h(30.0).px(20.0).gap(18.0).center_y().fill(crate::look::panel())
-            .child(hint("↑↓", "escolher")).children(if copies { kept_hints(s) } else { vec![
-                hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else if processes { "fechar o programa" } else { "abrir" }), hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" }), hint("/", "comandos"), hint("alt+4", "copiados"),
+            .child(hint("↑↓", tr("escolher", "choose"))).children(if copies { kept_hints(s) } else { vec![
+                hint("enter", if youtube { tr("assistir", "watch") } else if spotify { tr("tocar", "play") } else if processes { tr("fechar o programa", "close the program") } else { tr("abrir", "open") }), hint("esc", if stremio && s.stremio.is_inside() { tr("voltar", "back") } else { tr("fechar", "close") }), hint("/", tr("comandos", "commands")), hint("alt+4", tr("copiados", "copied")),
             ] }),
     );
     // The part below the panel is empty, but it is still this window
@@ -975,7 +985,7 @@ mod tests {
         });
         roll(&mut rt, "");
         press(&mut rt, Key::Down);
-        let title = rt.state.clip.shown[1].title.clone();
+        let title = rt.state.clip.shown[1].title();
         let command = |c, shift| KeyEvent { key: c, mods: rune::Mods { ctrl: true, cmd: true, shift, ..Default::default() } };
         rt.key(command(Key::Command('p'), false));
         roll(&mut rt, "");
@@ -984,7 +994,7 @@ mod tests {
         press(&mut rt, Key::Delete);
         roll(&mut rt, "");
         // The next one takes its place
-        assert_eq!((rt.state.picked, rt.state.clip.shown.len(), &rt.state.clip.shown[0].title), (0, 6, &title));
+        assert_eq!((rt.state.picked, rt.state.clip.shown.len(), rt.state.clip.shown[0].title()), (0, 6, title));
         // With the mouse: the button is not the row
         let r = at(&rt, "forget").unwrap();
         rt.pointer_down(r[0] + 5.0, r[1] + 5.0);
@@ -1018,5 +1028,24 @@ mod tests {
         assert!(all[0].0 < 0.3 && all.len() < 12);
         assert!(all.is_sorted_by(|a, b| a.0 <= b.0 && a.1 >= b.1));
         assert_eq!(*all.last().unwrap(), (1.0, 2.0));
+    }
+
+    #[test]
+    fn the_commands_have_two_names() {
+        let names = |typed: &str| commands(typed).into_iter().map(|i| COMMANDS[i].0.now()).collect::<Vec<_>>();
+        assert_eq!((names("/sair"), names("/quit")), (vec!["/sair"], vec!["/sair"]));
+        assert_eq!((names("/s"), names("/re")), (vec!["/sp", "/stremio", "/spotify", "/suspender", "/sair"], vec!["/rede", "/reiniciar"]));
+        crate::settings::change(|s| s.language = 2);
+        assert_eq!((names("/sair"), names("/quit")), (vec!["/quit"], vec!["/quit"]));
+        assert_eq!((names("/s"), names("/re")), (vec!["/sp", "/stremio", "/spotify", "/sleep", "/shutdown"], vec!["/restart"]));
+        assert_eq!(names("/").len(), COMMANDS.len());
+        // Any of them, whole, is that one and only that one
+        for (i, c) in COMMANDS.iter().enumerate() {
+            for name in [c.0.0, c.0.1] {
+                assert_eq!(commands(name).iter().filter(|&&n| [COMMANDS[n].0.0, COMMANDS[n].0.1].contains(&name)).collect::<Vec<_>>(), [&i], "{name}");
+                assert_eq!(commands(name)[0], i, "{name}");
+            }
+        }
+        assert_eq!((tasks::wanted("/processos chrome"), tasks::wanted("/processes chrome")), (Some("chrome"), Some("chrome")));
     }
 }

@@ -1,5 +1,6 @@
 //! Conversions typed in the spotlight: units, currencies (`rates.rs`) and time zones (`zones.rs`).
 //! Only a complete sentence is an answer, so that an ordinary search stays one.
+use crate::lang::{Tr, tr};
 use crate::calc;
 use crate::rates::{self, Coin, Rates};
 use crate::render::Row;
@@ -25,7 +26,7 @@ enum Kind {
 }
 
 /// What it is, how it is shown, its names without accents, and how much of the first of its kind it is worth
-struct Unit(Kind, &'static str, &'static [&'static str], f64);
+struct Unit(Kind, Tr, &'static [&'static str], f64);
 
 const FOOT: f64 = 0.3048;
 const MILE: f64 = 1609.344;
@@ -37,119 +38,119 @@ const YEAR: f64 = 365.2425 * 86400.0;
 /// The same name may be in two kinds ("oz"): what is asked for tells which
 #[rustfmt::skip]
 const UNITS: &[Unit] = &[
-    Unit(Length, "m", &["m", "metro", "metros", "meter", "meters", "metre", "metres"], 1.0),
-    Unit(Length, "km", &["km", "kms", "quilometro", "quilometros", "kilometer", "kilometers", "kilometre", "kilometres"], 1e3),
-    Unit(Length, "cm", &["cm", "cms", "centimetro", "centimetros", "centimeter", "centimeters", "centimetre", "centimetres"], 1e-2),
-    Unit(Length, "mm", &["mm", "milimetro", "milimetros", "millimeter", "millimeters", "millimetre", "millimetres"], 1e-3),
-    Unit(Length, "µm", &["um", "µm", "μm", "micron", "microns", "micrometro", "micrometros", "micrometer", "micrometers"], 1e-6),
-    Unit(Length, "nm", &["nm", "nanometro", "nanometros", "nanometer", "nanometers"], 1e-9),
-    Unit(Length, "pol", &["pol", "polegada", "polegadas", "in", "inch", "inches", "\"", "''"], 0.0254),
-    Unit(Length, "pés", &["pe", "pes", "ft", "foot", "feet", "'"], FOOT),
-    Unit(Length, "jardas", &["jarda", "jardas", "yd", "yds", "yard", "yards"], 0.9144),
-    Unit(Length, "mi", &["mi", "milha", "milhas", "mile", "miles"], MILE),
-    Unit(Length, "milhas náuticas", &["nmi", "milha nautica", "milhas nauticas", "nautical mile", "nautical miles"], 1852.0),
-    Unit(Length, "anos-luz", &["ano-luz", "anos-luz", "ano luz", "anos luz", "light year", "light years", "light-year", "light-years", "ly"], 9460730472580800.0),
+    Unit(Length, Tr::same("m"), &["m", "metro", "metros", "meter", "meters", "metre", "metres"], 1.0),
+    Unit(Length, Tr::same("km"), &["km", "kms", "quilometro", "quilometros", "kilometer", "kilometers", "kilometre", "kilometres"], 1e3),
+    Unit(Length, Tr::same("cm"), &["cm", "cms", "centimetro", "centimetros", "centimeter", "centimeters", "centimetre", "centimetres"], 1e-2),
+    Unit(Length, Tr::same("mm"), &["mm", "milimetro", "milimetros", "millimeter", "millimeters", "millimetre", "millimetres"], 1e-3),
+    Unit(Length, Tr::same("µm"), &["um", "µm", "μm", "micron", "microns", "micrometro", "micrometros", "micrometer", "micrometers"], 1e-6),
+    Unit(Length, Tr::same("nm"), &["nm", "nanometro", "nanometros", "nanometer", "nanometers"], 1e-9),
+    Unit(Length, Tr("pol", "in"), &["pol", "polegada", "polegadas", "in", "inch", "inches", "\"", "''"], 0.0254),
+    Unit(Length, Tr("pés", "ft"), &["pe", "pes", "ft", "foot", "feet", "'"], FOOT),
+    Unit(Length, Tr("jardas", "yd"), &["jarda", "jardas", "yd", "yds", "yard", "yards"], 0.9144),
+    Unit(Length, Tr::same("mi"), &["mi", "milha", "milhas", "mile", "miles"], MILE),
+    Unit(Length, Tr("milhas náuticas", "nautical miles"), &["nmi", "milha nautica", "milhas nauticas", "nautical mile", "nautical miles"], 1852.0),
+    Unit(Length, Tr("anos-luz", "light years"), &["ano-luz", "anos-luz", "ano luz", "anos luz", "light year", "light years", "light-year", "light-years", "ly"], 9460730472580800.0),
 
-    Unit(Mass, "kg", &["kg", "kgs", "quilo", "quilos", "kilo", "kilos", "quilograma", "quilogramas", "kilogram", "kilograms"], 1.0),
-    Unit(Mass, "g", &["g", "grama", "gramas", "gram", "grams"], 1e-3),
-    Unit(Mass, "mg", &["mg", "miligrama", "miligramas", "milligram", "milligrams"], 1e-6),
-    Unit(Mass, "µg", &["ug", "µg", "μg", "mcg", "micrograma", "microgramas", "microgram", "micrograms"], 1e-9),
-    Unit(Mass, "t", &["t", "ton", "tonelada", "toneladas", "tonne", "tonnes"], 1e3),
-    Unit(Mass, "lb", &["lb", "lbs", "libra", "libras", "pound", "pounds"], POUND),
-    Unit(Mass, "oz", &["oz", "onca", "oncas", "ounce", "ounces"], POUND / 16.0),
-    Unit(Mass, "st", &["st", "stone", "stones"], POUND * 14.0),
-    Unit(Mass, "arrobas", &["arroba", "arrobas"], 15.0),
-    Unit(Mass, "quilates", &["quilate", "quilates", "carat", "carats"], 2e-4),
+    Unit(Mass, Tr::same("kg"), &["kg", "kgs", "quilo", "quilos", "kilo", "kilos", "quilograma", "quilogramas", "kilogram", "kilograms"], 1.0),
+    Unit(Mass, Tr::same("g"), &["g", "grama", "gramas", "gram", "grams"], 1e-3),
+    Unit(Mass, Tr::same("mg"), &["mg", "miligrama", "miligramas", "milligram", "milligrams"], 1e-6),
+    Unit(Mass, Tr::same("µg"), &["ug", "µg", "μg", "mcg", "micrograma", "microgramas", "microgram", "micrograms"], 1e-9),
+    Unit(Mass, Tr::same("t"), &["t", "ton", "tonelada", "toneladas", "tonne", "tonnes"], 1e3),
+    Unit(Mass, Tr::same("lb"), &["lb", "lbs", "libra", "libras", "pound", "pounds"], POUND),
+    Unit(Mass, Tr::same("oz"), &["oz", "onca", "oncas", "ounce", "ounces"], POUND / 16.0),
+    Unit(Mass, Tr::same("st"), &["st", "stone", "stones"], POUND * 14.0),
+    Unit(Mass, Tr::same("arrobas"), &["arroba", "arrobas"], 15.0),
+    Unit(Mass, Tr("quilates", "carats"), &["quilate", "quilates", "carat", "carats"], 2e-4),
 
-    Unit(Volume, "L", &["l", "lt", "litro", "litros", "liter", "liters", "litre", "litres"], 1.0),
-    Unit(Volume, "mL", &["ml", "mililitro", "mililitros", "milliliter", "milliliters", "millilitre", "millilitres", "cm3", "cc"], 1e-3),
-    Unit(Volume, "m³", &["m3", "metro cubico", "metros cubicos", "cubic meter", "cubic meters"], 1e3),
-    Unit(Volume, "gal (EUA)", &["gal", "galao", "galoes", "gallon", "gallons"], GALLON),
-    Unit(Volume, "quartos (EUA)", &["qt", "quart", "quarts"], GALLON / 4.0),
-    Unit(Volume, "pints (EUA)", &["pint", "pints"], GALLON / 8.0),
-    Unit(Volume, "cups (EUA)", &["cup", "cups"], GALLON / 16.0),
-    Unit(Volume, "oz (EUA)", &["fl oz", "floz", "oz", "onca", "oncas", "ounce", "ounces", "onca liquida", "oncas liquidas", "fluid ounce", "fluid ounces"], GALLON / 128.0),
-    Unit(Volume, "tbsp (EUA)", &["tbsp", "tablespoon", "tablespoons"], GALLON / 256.0),
-    Unit(Volume, "tsp (EUA)", &["tsp", "teaspoon", "teaspoons"], GALLON / 768.0),
-    Unit(Volume, "xícaras de 240 mL", &["xicara", "xicaras"], 0.24),
-    Unit(Volume, "colheres de sopa", &["colher de sopa", "colheres de sopa"], 0.015),
-    Unit(Volume, "colheres de chá", &["colher de cha", "colheres de cha"], 0.005),
-    Unit(Volume, "barris", &["barril", "barris", "barrel", "barrels", "bbl"], GALLON * 42.0),
-    Unit(Volume, "pés³", &["ft3", "pe cubico", "pes cubicos", "cubic foot", "cubic feet"], FOOT * FOOT * FOOT * 1e3),
+    Unit(Volume, Tr::same("L"), &["l", "lt", "litro", "litros", "liter", "liters", "litre", "litres"], 1.0),
+    Unit(Volume, Tr::same("mL"), &["ml", "mililitro", "mililitros", "milliliter", "milliliters", "millilitre", "millilitres", "cm3", "cc"], 1e-3),
+    Unit(Volume, Tr::same("m³"), &["m3", "metro cubico", "metros cubicos", "cubic meter", "cubic meters"], 1e3),
+    Unit(Volume, Tr("gal (EUA)", "US gal"), &["gal", "galao", "galoes", "gallon", "gallons"], GALLON),
+    Unit(Volume, Tr("quartos (EUA)", "US quarts"), &["qt", "quart", "quarts"], GALLON / 4.0),
+    Unit(Volume, Tr("pints (EUA)", "US pints"), &["pint", "pints"], GALLON / 8.0),
+    Unit(Volume, Tr("cups (EUA)", "US cups"), &["cup", "cups"], GALLON / 16.0),
+    Unit(Volume, Tr("oz (EUA)", "US fl oz"), &["fl oz", "floz", "oz", "onca", "oncas", "ounce", "ounces", "onca liquida", "oncas liquidas", "fluid ounce", "fluid ounces"], GALLON / 128.0),
+    Unit(Volume, Tr("tbsp (EUA)", "US tbsp"), &["tbsp", "tablespoon", "tablespoons"], GALLON / 256.0),
+    Unit(Volume, Tr("tsp (EUA)", "US tsp"), &["tsp", "teaspoon", "teaspoons"], GALLON / 768.0),
+    Unit(Volume, Tr("xícaras de 240 mL", "240 mL cups"), &["xicara", "xicaras"], 0.24),
+    Unit(Volume, Tr("colheres de sopa", "15 mL tablespoons"), &["colher de sopa", "colheres de sopa"], 0.015),
+    Unit(Volume, Tr("colheres de chá", "5 mL teaspoons"), &["colher de cha", "colheres de cha"], 0.005),
+    Unit(Volume, Tr("barris", "barrels"), &["barril", "barris", "barrel", "barrels", "bbl"], GALLON * 42.0),
+    Unit(Volume, Tr("pés³", "ft³"), &["ft3", "pe cubico", "pes cubicos", "cubic foot", "cubic feet"], FOOT * FOOT * FOOT * 1e3),
 
-    Unit(Area, "m²", &["m2", "mt2", "metro quadrado", "metros quadrados", "sqm", "sq m", "square meter", "square meters"], 1.0),
-    Unit(Area, "cm²", &["cm2", "centimetro quadrado", "centimetros quadrados", "square centimeter", "square centimeters"], 1e-4),
-    Unit(Area, "km²", &["km2", "quilometro quadrado", "quilometros quadrados", "sq km", "square kilometer", "square kilometers"], 1e6),
-    Unit(Area, "ha", &["ha", "hectare", "hectares"], 1e4),
-    Unit(Area, "acres", &["acre", "acres"], 43560.0 * FOOT * FOOT),
-    Unit(Area, "pés²", &["ft2", "pe quadrado", "pes quadrados", "sqft", "sq ft", "square foot", "square feet"], FOOT * FOOT),
-    Unit(Area, "pol²", &["in2", "pol2", "polegada quadrada", "polegadas quadradas", "sq in", "square inch", "square inches"], 0.0254 * 0.0254),
-    Unit(Area, "mi²", &["mi2", "milha quadrada", "milhas quadradas", "sq mi", "square mile", "square miles"], MILE * MILE),
+    Unit(Area, Tr::same("m²"), &["m2", "mt2", "metro quadrado", "metros quadrados", "sqm", "sq m", "square meter", "square meters"], 1.0),
+    Unit(Area, Tr::same("cm²"), &["cm2", "centimetro quadrado", "centimetros quadrados", "square centimeter", "square centimeters"], 1e-4),
+    Unit(Area, Tr::same("km²"), &["km2", "quilometro quadrado", "quilometros quadrados", "sq km", "square kilometer", "square kilometers"], 1e6),
+    Unit(Area, Tr::same("ha"), &["ha", "hectare", "hectares"], 1e4),
+    Unit(Area, Tr::same("acres"), &["acre", "acres"], 43560.0 * FOOT * FOOT),
+    Unit(Area, Tr("pés²", "ft²"), &["ft2", "pe quadrado", "pes quadrados", "sqft", "sq ft", "square foot", "square feet"], FOOT * FOOT),
+    Unit(Area, Tr("pol²", "in²"), &["in2", "pol2", "polegada quadrada", "polegadas quadradas", "sq in", "square inch", "square inches"], 0.0254 * 0.0254),
+    Unit(Area, Tr::same("mi²"), &["mi2", "milha quadrada", "milhas quadradas", "sq mi", "square mile", "square miles"], MILE * MILE),
 
-    Unit(Speed, "m/s", &["m/s", "metro por segundo", "metros por segundo", "meters per second"], 1.0),
-    Unit(Speed, "km/h", &["km/h", "kmh", "kph", "km por hora", "quilometro por hora", "quilometros por hora", "kilometers per hour"], 1.0 / 3.6),
-    Unit(Speed, "mph", &["mph", "mi/h", "milha por hora", "milhas por hora", "miles per hour"], MILE / 3600.0),
-    Unit(Speed, "nós", &["no", "nos", "kt", "kts", "kn", "knot", "knots"], 1852.0 / 3600.0),
-    Unit(Speed, "pés/s", &["ft/s", "fps", "pes por segundo", "feet per second"], FOOT),
+    Unit(Speed, Tr::same("m/s"), &["m/s", "metro por segundo", "metros por segundo", "meters per second"], 1.0),
+    Unit(Speed, Tr::same("km/h"), &["km/h", "kmh", "kph", "km por hora", "quilometro por hora", "quilometros por hora", "kilometers per hour"], 1.0 / 3.6),
+    Unit(Speed, Tr::same("mph"), &["mph", "mi/h", "milha por hora", "milhas por hora", "miles per hour"], MILE / 3600.0),
+    Unit(Speed, Tr("nós", "knots"), &["no", "nos", "kt", "kts", "kn", "knot", "knots"], 1852.0 / 3600.0),
+    Unit(Speed, Tr("pés/s", "ft/s"), &["ft/s", "fps", "pes por segundo", "feet per second"], FOOT),
 
-    Unit(Time, "s", &["s", "seg", "segundo", "segundos", "sec", "secs", "second", "seconds"], 1.0),
-    Unit(Time, "ms", &["ms", "milissegundo", "milissegundos", "millisecond", "milliseconds"], 1e-3),
-    Unit(Time, "min", &["min", "mins", "minuto", "minutos", "minute", "minutes"], 60.0),
-    Unit(Time, "h", &["h", "hr", "hrs", "hora", "horas", "hour", "hours"], 3600.0),
-    Unit(Time, "dias", &["d", "dia", "dias", "day", "days"], 86400.0),
-    Unit(Time, "semanas", &["semana", "semanas", "week", "weeks"], 604800.0),
-    Unit(Time, "meses", &["mes", "meses", "month", "months"], YEAR / 12.0),
-    Unit(Time, "anos", &["ano", "anos", "year", "years"], YEAR),
+    Unit(Time, Tr::same("s"), &["s", "seg", "segundo", "segundos", "sec", "secs", "second", "seconds"], 1.0),
+    Unit(Time, Tr::same("ms"), &["ms", "milissegundo", "milissegundos", "millisecond", "milliseconds"], 1e-3),
+    Unit(Time, Tr::same("min"), &["min", "mins", "minuto", "minutos", "minute", "minutes"], 60.0),
+    Unit(Time, Tr::same("h"), &["h", "hr", "hrs", "hora", "horas", "hour", "hours"], 3600.0),
+    Unit(Time, Tr("dias", "days"), &["d", "dia", "dias", "day", "days"], 86400.0),
+    Unit(Time, Tr("semanas", "weeks"), &["semana", "semanas", "week", "weeks"], 604800.0),
+    Unit(Time, Tr("meses", "months"), &["mes", "meses", "month", "months"], YEAR / 12.0),
+    Unit(Time, Tr("anos", "years"), &["ano", "anos", "year", "years"], YEAR),
 
-    Unit(Data, "bytes", &["b", "byte", "bytes"], 1.0),
-    Unit(Data, "kB", &["kb", "kilobyte", "kilobytes", "quilobyte", "quilobytes"], 1e3),
-    Unit(Data, "MB", &["mb", "megabyte", "megabytes", "mega", "megas"], 1e6),
-    Unit(Data, "GB", &["gb", "gigabyte", "gigabytes", "giga", "gigas"], 1e9),
-    Unit(Data, "TB", &["tb", "terabyte", "terabytes", "tera", "teras"], 1e12),
-    Unit(Data, "PB", &["pb", "petabyte", "petabytes"], 1e15),
-    Unit(Data, "KiB", &["kib", "kibibyte", "kibibytes"], 1024.0),
-    Unit(Data, "MiB", &["mib", "mebibyte", "mebibytes"], 1048576.0),
-    Unit(Data, "GiB", &["gib", "gibibyte", "gibibytes"], 1073741824.0),
-    Unit(Data, "TiB", &["tib", "tebibyte", "tebibytes"], 1099511627776.0),
-    Unit(Data, "bits", &["bit", "bits"], 0.125),
-    Unit(Data, "kbit", &["kbit", "kbits", "kilobit", "kilobits", "quilobit", "quilobits"], 125.0),
-    Unit(Data, "Mbit", &["mbit", "mbits", "megabit", "megabits"], 125e3),
-    Unit(Data, "Gbit", &["gbit", "gbits", "gigabit", "gigabits"], 125e6),
+    Unit(Data, Tr::same("bytes"), &["b", "byte", "bytes"], 1.0),
+    Unit(Data, Tr::same("kB"), &["kb", "kilobyte", "kilobytes", "quilobyte", "quilobytes"], 1e3),
+    Unit(Data, Tr::same("MB"), &["mb", "megabyte", "megabytes", "mega", "megas"], 1e6),
+    Unit(Data, Tr::same("GB"), &["gb", "gigabyte", "gigabytes", "giga", "gigas"], 1e9),
+    Unit(Data, Tr::same("TB"), &["tb", "terabyte", "terabytes", "tera", "teras"], 1e12),
+    Unit(Data, Tr::same("PB"), &["pb", "petabyte", "petabytes"], 1e15),
+    Unit(Data, Tr::same("KiB"), &["kib", "kibibyte", "kibibytes"], 1024.0),
+    Unit(Data, Tr::same("MiB"), &["mib", "mebibyte", "mebibytes"], 1048576.0),
+    Unit(Data, Tr::same("GiB"), &["gib", "gibibyte", "gibibytes"], 1073741824.0),
+    Unit(Data, Tr::same("TiB"), &["tib", "tebibyte", "tebibytes"], 1099511627776.0),
+    Unit(Data, Tr::same("bits"), &["bit", "bits"], 0.125),
+    Unit(Data, Tr::same("kbit"), &["kbit", "kbits", "kilobit", "kilobits", "quilobit", "quilobits"], 125.0),
+    Unit(Data, Tr::same("Mbit"), &["mbit", "mbits", "megabit", "megabits"], 125e3),
+    Unit(Data, Tr::same("Gbit"), &["gbit", "gbits", "gigabit", "gigabits"], 125e6),
 
-    Unit(Flow, "bit/s", &["bps", "bit/s"], 1.0),
-    Unit(Flow, "kbit/s", &["kbps", "kbit/s"], 1e3),
-    Unit(Flow, "Mbit/s", &["mbps", "mbit/s", "mega", "megas"], 1e6),
-    Unit(Flow, "Gbit/s", &["gbps", "gbit/s", "giga", "gigas"], 1e9),
-    Unit(Flow, "kB/s", &["kb/s"], 8e3),
-    Unit(Flow, "MB/s", &["mb/s"], 8e6),
-    Unit(Flow, "GB/s", &["gb/s"], 8e9),
-    Unit(Flow, "MiB/s", &["mib/s"], 8388608.0),
+    Unit(Flow, Tr::same("bit/s"), &["bps", "bit/s"], 1.0),
+    Unit(Flow, Tr::same("kbit/s"), &["kbps", "kbit/s"], 1e3),
+    Unit(Flow, Tr::same("Mbit/s"), &["mbps", "mbit/s", "mega", "megas"], 1e6),
+    Unit(Flow, Tr::same("Gbit/s"), &["gbps", "gbit/s", "giga", "gigas"], 1e9),
+    Unit(Flow, Tr::same("kB/s"), &["kb/s"], 8e3),
+    Unit(Flow, Tr::same("MB/s"), &["mb/s"], 8e6),
+    Unit(Flow, Tr::same("GB/s"), &["gb/s"], 8e9),
+    Unit(Flow, Tr::same("MiB/s"), &["mib/s"], 8388608.0),
 
     // The zero of each one is in `ZEROS`
-    Unit(Heat, "K", &["k", "kelvin", "kelvins"], 1.0),
-    Unit(Heat, "°C", &["c", "celsius", "centigrados", "grau", "graus", "degree", "degrees", "graus c", "graus celsius", "grau celsius", "degrees celsius"], 1.0),
-    Unit(Heat, "°F", &["f", "fahrenheit", "graus f", "graus fahrenheit", "grau fahrenheit", "degrees fahrenheit"], 5.0 / 9.0),
+    Unit(Heat, Tr::same("K"), &["k", "kelvin", "kelvins"], 1.0),
+    Unit(Heat, Tr::same("°C"), &["c", "celsius", "centigrados", "grau", "graus", "degree", "degrees", "graus c", "graus celsius", "grau celsius", "degrees celsius"], 1.0),
+    Unit(Heat, Tr::same("°F"), &["f", "fahrenheit", "graus f", "graus fahrenheit", "grau fahrenheit", "degrees fahrenheit"], 5.0 / 9.0),
 
-    Unit(Energy, "J", &["j", "joule", "joules"], 1.0),
-    Unit(Energy, "kJ", &["kj", "quilojoule", "quilojoules", "kilojoule", "kilojoules"], 1e3),
-    Unit(Energy, "kcal", &["kcal", "caloria", "calorias", "calorie", "calories", "quilocaloria", "quilocalorias"], 4184.0),
-    Unit(Energy, "Wh", &["wh", "watt-hora", "watt-hour", "watt-hours"], 3600.0),
-    Unit(Energy, "kWh", &["kwh", "quilowatt-hora", "quilowatts-hora", "kilowatt-hour", "kilowatt-hours"], 3.6e6),
-    Unit(Energy, "BTU", &["btu", "btus"], 1055.05585262),
+    Unit(Energy, Tr::same("J"), &["j", "joule", "joules"], 1.0),
+    Unit(Energy, Tr::same("kJ"), &["kj", "quilojoule", "quilojoules", "kilojoule", "kilojoules"], 1e3),
+    Unit(Energy, Tr::same("kcal"), &["kcal", "caloria", "calorias", "calorie", "calories", "quilocaloria", "quilocalorias"], 4184.0),
+    Unit(Energy, Tr::same("Wh"), &["wh", "watt-hora", "watt-hour", "watt-hours"], 3600.0),
+    Unit(Energy, Tr::same("kWh"), &["kwh", "quilowatt-hora", "quilowatts-hora", "kilowatt-hour", "kilowatt-hours"], 3.6e6),
+    Unit(Energy, Tr::same("BTU"), &["btu", "btus"], 1055.05585262),
 
-    Unit(Power, "W", &["w", "watt", "watts"], 1.0),
-    Unit(Power, "kW", &["kw", "quilowatt", "quilowatts", "kilowatt", "kilowatts"], 1e3),
-    Unit(Power, "cv", &["cv", "cavalo", "cavalos"], 735.49875),
-    Unit(Power, "hp", &["hp", "horsepower"], 550.0 * FOOT * POUND * 9.80665),
-    Unit(Power, "BTU/h", &["btu/h", "btus/h"], 1055.05585262 / 3600.0),
+    Unit(Power, Tr::same("W"), &["w", "watt", "watts"], 1.0),
+    Unit(Power, Tr::same("kW"), &["kw", "quilowatt", "quilowatts", "kilowatt", "kilowatts"], 1e3),
+    Unit(Power, Tr("cv", "metric hp"), &["cv", "cavalo", "cavalos"], 735.49875),
+    Unit(Power, Tr::same("hp"), &["hp", "horsepower"], 550.0 * FOOT * POUND * 9.80665),
+    Unit(Power, Tr::same("BTU/h"), &["btu/h", "btus/h"], 1055.05585262 / 3600.0),
 
-    Unit(Pressure, "Pa", &["pa", "pascal", "pascals"], 1.0),
-    Unit(Pressure, "kPa", &["kpa", "quilopascal", "quilopascals"], 1e3),
-    Unit(Pressure, "hPa", &["hpa", "mbar", "milibar", "milibares"], 100.0),
-    Unit(Pressure, "bar", &["bar", "bars", "bares"], 1e5),
-    Unit(Pressure, "psi", &["psi"], POUND * 9.80665 / (0.0254 * 0.0254)),
-    Unit(Pressure, "atm", &["atm", "atmosfera", "atmosferas", "atmosphere", "atmospheres"], 101325.0),
-    Unit(Pressure, "mmHg", &["mmhg"], 133.322387415),
+    Unit(Pressure, Tr::same("Pa"), &["pa", "pascal", "pascals"], 1.0),
+    Unit(Pressure, Tr::same("kPa"), &["kpa", "quilopascal", "quilopascals"], 1e3),
+    Unit(Pressure, Tr::same("hPa"), &["hpa", "mbar", "milibar", "milibares"], 100.0),
+    Unit(Pressure, Tr::same("bar"), &["bar", "bars", "bares"], 1e5),
+    Unit(Pressure, Tr::same("psi"), &["psi"], POUND * 9.80665 / (0.0254 * 0.0254)),
+    Unit(Pressure, Tr::same("atm"), &["atm", "atmosfera", "atmosferas", "atmosphere", "atmospheres"], 101325.0),
+    Unit(Pressure, Tr::same("mmHg"), &["mmhg"], 133.322387415),
 ];
 
 /// Where each scale starts, in kelvins
@@ -322,7 +323,7 @@ fn read(text: &str, region: Region) -> Option<(Asked, bool)> {
 }
 
 fn zero(u: &Unit) -> f64 {
-    ZEROS.iter().find(|z| z.0 == u.1).map_or(0.0, |z| z.1)
+    ZEROS.iter().find(|z| z.0 == u.1.0).map_or(0.0, |z| z.1)
 }
 
 fn change(v: f64, from: &Unit, to: &Unit) -> f64 {
@@ -356,13 +357,13 @@ fn cents(v: f64) -> String {
 }
 
 fn note(a: &Unit, b: &Unit) -> &'static str {
-    let binary = |u: &Unit| u.1.contains("iB");
-    let whole = |u: &Unit| matches!(u.1, "bytes" | "bits");
+    let binary = |u: &Unit| u.1.0.contains("iB");
+    let whole = |u: &Unit| matches!(u.1.0, "bytes" | "bits");
     match a.0 {
-        Data | Flow if binary(a) && binary(b) || binary(a) && whole(b) || whole(a) && binary(b) => " · de 1024 em 1024",
-        Data | Flow if binary(a) || binary(b) => " · GB é de 1000 em 1000, GiB é de 1024",
-        Data if !(whole(a) && whole(b)) => " · de 1000 em 1000 (de 1024: KiB, MiB, GiB)",
-        Time if [a, b].iter().any(|u| matches!(u.1, "meses" | "anos")) => " · mês e ano médios",
+        Data | Flow if binary(a) && binary(b) || binary(a) && whole(b) || whole(a) && binary(b) => tr(" · de 1024 em 1024", " · in steps of 1024"),
+        Data | Flow if binary(a) || binary(b) => tr(" · GB é de 1000 em 1000, GiB é de 1024", " · GB goes in steps of 1000, GiB in 1024"),
+        Data if !(whole(a) && whole(b)) => tr(" · de 1000 em 1000 (de 1024: KiB, MiB, GiB)", " · in steps of 1000 (1024 is KiB, MiB, GiB)"),
+        Time if [a, b].iter().any(|u| matches!(u.1.0, "meses" | "anos")) => tr(" · mês e ano médios", " · average month and year"),
         _ => "",
     }
 }
@@ -372,26 +373,26 @@ fn row(title: String, sub: String, action: Action) -> Found {
 }
 
 fn done(result: String, unit: &str, about: String) -> Found {
-    row(format!("= {result} {unit}"), format!("{about} · Enter copia {result}"), Action::Copy(result))
+    row(format!("= {result} {unit}"), tr!("{about} · Enter copia {result}", "{about} · Enter copies {result}"), Action::Copy(result))
 }
 
 fn money(v: f64, a: &Coin, b: &Coin, rates: &Arc<Rates>) -> Found {
     rates.want();
-    let asked = format!("{} {} em {}", plain(v), a.code, b.code);
+    let asked = tr!("{} {} em {}", "{} {} to {}", plain(v), a.code, b.code);
     let (table, failed) = rates.table();
     let Some(table) = table else {
         return if failed {
-            row("Sem cotação".into(), "O serviço não respondeu, e não há uma guardada · Enter tenta de novo".into(), Action::Wait)
+            row(tr("Sem cotação", "No exchange rate").into(), tr("O serviço não respondeu, e não há uma guardada · Enter tenta de novo", "The service didn't answer, and none is saved · Enter tries again").into(), Action::Wait)
         } else {
-            row("Buscando a cotação...".into(), asked, Action::Wait)
+            row(tr("Buscando a cotação...", "Getting the exchange rate...").into(), asked, Action::Wait)
         };
     };
     match table.change(v, a.code, b.code) {
         Some((v, date)) => {
-            let kept = if failed { "sem resposta, vale a guardada de" } else { "cotação de" };
+            let kept = if failed { tr("sem resposta, vale a guardada de", "no answer, using the saved rate of") } else { tr("cotação de", "rate of") };
             done(cents(v), b.code, format!("{asked} · {kept} {date}"))
         }
-        None => row("Sem cotação".into(), format!("{asked} · o frankfurter.dev não tem uma dessas moedas"), Action::Wait),
+        None => row(tr("Sem cotação", "No exchange rate").into(), tr!("{asked} · o frankfurter.dev não tem uma dessas moedas", "{asked} · frankfurter.dev doesn't have one of these currencies"), Action::Wait),
     }
 }
 
@@ -409,7 +410,7 @@ pub fn answer(typed: &str, found: &mut Vec<Found>, rates: &Arc<Rates>, most: usi
             if !result.is_finite() {
                 return;
             }
-            done(neat(result), b.1, format!("{} {} em {}{}", plain(v), a.1, b.1, note(a, b)))
+            done(neat(result), b.1.now(), tr!("{} {} em {}{}", "{} {} to {}{}", plain(v), a.1.now(), b.1.now(), note(a, b)))
         }
         Asked::Money(v, a, b) => money(v, a, b, rates),
         Asked::Hour(time, from, to) => {
@@ -436,7 +437,7 @@ mod tests {
 
     fn say(q: &str, region: Region) -> Option<String> {
         Some(match read(q, region)?.0 {
-            Asked::Units(v, a, b) => format!("{} {}", neat(change(v, a, b)), b.1),
+            Asked::Units(v, a, b) => format!("{} {}", neat(change(v, a, b)), b.1.0),
             Asked::Money(v, a, b) => format!("{} {} {}", plain(v), a.code, b.code),
             Asked::Hour(time, a, b) => format!("{time:?} {} > {}", a.words(), b.words()),
         })
@@ -554,9 +555,9 @@ mod tests {
     #[test]
     fn unit_names_say_one_thing_in_each_kind() {
         for (i, a) in UNITS.iter().enumerate() {
-            assert!(a.3 > 0.0 && a.2.iter().all(|n| *n == fold(n)), "{}", a.1);
+            assert!(a.3 > 0.0 && a.2.iter().all(|n| *n == fold(n)), "{}", a.1.0);
             for b in UNITS[i + 1..].iter().filter(|b| a.0 == b.0) {
-                assert!(a.1 != b.1 && !a.2.iter().any(|n| b.2.contains(n)), "{} {}", a.1, b.1);
+                assert!(a.1 != b.1 && !a.2.iter().any(|n| b.2.contains(n)), "{} {}", a.1.0, b.1.0);
             }
         }
         for (names, to) in OBVIOUS {
@@ -608,5 +609,20 @@ mod tests {
         rates.pretend_none();
         let f = first("50 usd em brl");
         assert_eq!((f.row.title.as_str(), f.action), ("Sem cotação", Action::Wait));
+    }
+
+    #[test]
+    fn answers_in_the_language_of_metal() {
+        let ask = |q: &str| {
+            let mut found = vec![];
+            answer(q, &mut found, &Default::default(), 8);
+            let row = found.remove(0).row;
+            (row.title, row.sub)
+        };
+        assert_eq!(ask("10 cm em pol"), ("= 3,93701 pol".into(), "10 cm em pol · Enter copia 3,93701".into()));
+        crate::settings::change(|s| s.language = 2);
+        assert_eq!(ask("10 cm em pol"), ("= 3,93701 in".into(), "10 cm to in · Enter copies 3,93701".into()));
+        assert_eq!(ask("14 days to weeks").0, "= 2 weeks");
+        assert!(ask("1 gb to mb").1.contains("steps of 1000"));
     }
 }

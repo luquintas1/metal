@@ -1,6 +1,7 @@
 //! The shortcuts of the windows. They are in `keys.txt`, for who likes files, and `/config` changes
 //! the same file (`shortcuts.rs`): only the keys of a line, everything else in it stays as it is.
 //! Saved by any program, it counts right away.
+use crate::lang::{Tr, tr};
 use crate::tiler;
 use crate::tree::{Dir, Id, Layout, State};
 use std::cell::RefCell;
@@ -208,9 +209,12 @@ pub fn path() -> PathBuf {
     dir.join(if dir.join(old).exists() { old } else { "keys.txt" })
 }
 
+/// The file of who has none yet. The keys are the same, and only what explains them changes
+const FIRST: Tr = Tr(include_str!("keys.txt"), include_str!("keys.en.txt"));
+
 fn read_file(path: &Path) -> Result<String, String> {
     match std::fs::read_to_string(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(include_str!("keys.txt").into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FIRST.now().into()),
         other => other.map_err(|e| e.to_string()),
     }
 }
@@ -280,7 +284,7 @@ fn with<T>(f: impl FnOnce(&mut Known) -> T) -> T {
     static NOW: OnceLock<Mutex<Known>> = OnceLock::new();
     let start = || {
         let (path, at) = (path(), saved_at(&path()));
-        let text = read_file(&path).unwrap_or_else(|_| include_str!("keys.txt").into());
+        let text = read_file(&path).unwrap_or_else(|_| FIRST.now().into());
         Mutex::new(Known { path: Some(path), file: Arc::new(read(&text)), at })
     };
     f(&mut NOW.get_or_init(start).lock().unwrap())
@@ -289,7 +293,7 @@ fn with<T>(f: impl FnOnce(&mut Known) -> T) -> T {
 /// Tests run at the same time, and each has its own, in no file
 #[cfg(test)]
 fn with<T>(f: impl FnOnce(&mut Known) -> T) -> T {
-    thread_local!(static NOW: RefCell<Known> = RefCell::new(Known { path: None, file: Arc::new(read(include_str!("keys.txt"))), at: None }));
+    thread_local!(static NOW: RefCell<Known> = RefCell::new(Known { path: None, file: Arc::new(read(FIRST.0)), at: None }));
     NOW.with(|now| f(&mut now.borrow_mut()))
 }
 
@@ -349,7 +353,9 @@ pub fn save(old: &File, changes: &[(usize, Vec<String>)]) -> Result<(), String> 
         let mut done = true;
         if let Some(path) = &k.path {
             let there = read_file(path)?;
-            done = there == old.text;
+            // Still in no file, and the language changed since it was read
+            let none = |text: &String| [FIRST.0, FIRST.1].contains(&text.as_str());
+            done = there == old.text || none(&there) && none(&old.text);
             if done {
                 std::fs::write(path, &text).map_err(|e| e.to_string())?;
             } else {
@@ -362,7 +368,7 @@ pub fn save(old: &File, changes: &[(usize, Vec<String>)]) -> Result<(), String> 
     });
     let done = done?;
     changed();
-    if done { Ok(()) } else { Err("O arquivo mudou enquanto isso. Tente de novo".into()) }
+    if done { Ok(()) } else { Err(tr("O arquivo mudou enquanto isso. Tente de novo", "The file changed meanwhile. Try again").into()) }
 }
 
 // ---- The keyboard ----
@@ -624,5 +630,19 @@ mod tests {
         press(&held, true);
         let _ = unsafe { UnregisterHotKey(None, 1) };
         assert_eq!((first, early, late), (Ok((all.0, VK_F23.0 as u32)), false, true));
+    }
+
+    /// Only the comments are others
+    #[test]
+    fn the_first_file_does_the_same_in_both_languages() {
+        let keys = |text: &str| read(text).keys.into_iter().map(|k| (k.mode, k.name, k.what)).collect::<Vec<_>>();
+        assert_eq!((keys(FIRST.0), read(FIRST.1).wrong), (keys(FIRST.1), None));
+        assert_eq!((with_shot(FIRST.0), with_shot(FIRST.1)), (None, None));
+        let before = FIRST.1.replace("alt+shift+s = shot\n", "").replace("alt+shift+x = monitor down", OLD);
+        // In another order
+        let (new, mut old) = (keys(&with_shot(&before).unwrap()), keys(FIRST.1));
+        assert_eq!(new.len(), old.len());
+        old.retain(|k| !new.contains(k));
+        assert!(old.is_empty(), "{old:?}");
     }
 }

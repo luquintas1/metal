@@ -2,6 +2,7 @@
 //! app. Who plays is another program, `sp.exe`, that does not come with metal: without it nothing
 //! of this shows up. It starts with the first search and
 //! goes away with metal. The island shows the song because the player tells Windows about it.
+use crate::lang::{Said, Tr, tr};
 use crate::look::*;
 use crate::{folder as settings_folder, yt};
 use rune::{El, Image, SecretString, SurfaceFit, Waker, el};
@@ -51,7 +52,7 @@ struct State {
     songs: Arc<Vec<Song>>,
     pictures: HashMap<String, Image>,
     login: Login,
-    trouble: Option<String>,
+    trouble: Option<Said>,
     /// Enter came before the songs: the first one plays when they do
     eager: bool,
 }
@@ -63,7 +64,7 @@ pub enum Setup {
     Still,
     Saving,
     Saved,
-    Failed(String),
+    Failed(Said),
 }
 
 #[derive(Default)]
@@ -116,27 +117,48 @@ pub fn has_account() -> bool {
     folder().with_file_name("spotify").join("credentials.json").exists()
 }
 
+const EXPIRED: Tr = Tr("O Soloist venceu. Baixe o novo: veja o README de dotfiles\\sp", "Soloist has expired. Download the new one: see the README of dotfiles\\sp");
+const NOT_OPEN: Tr = Tr("O Soloist não abriu: {}", "Soloist didn't open: {}");
+
+/// The player only speaks Portuguese. What it is known to say is said in both here
+fn told(why: &str) -> Said {
+    const FIXED: [Tr; 6] = [
+        EXPIRED,
+        Tr("Falta o Soloist, o tocador do Spotify. Veja o README de dotfiles\\sp", "Soloist, the Spotify player, is missing. See the README of dotfiles\\sp"),
+        Tr("Falta a chave do Soloist. Veja o README de dotfiles\\sp", "The Soloist key is missing. See the README of dotfiles\\sp"),
+        Tr("O Soloist não respondeu", "Soloist didn't answer"),
+        Tr("sem conexão com o Spotify", "no connection to Spotify"),
+        Tr("música inválida", "invalid song"),
+    ];
+    const WITH_MORE: [Tr; 2] = [NOT_OPEN, Tr("O Soloist fechou: {}", "Soloist closed: {}")];
+    let fixed = FIXED.into_iter().find(|t| t.0 == why).map(Said::Ours);
+    let longer = || WITH_MORE.into_iter().find_map(|t| Some(Said::About(t, why.strip_prefix(t.0.trim_end_matches("{}"))?.into())));
+    // From another version of it
+    let expired = || why.contains("venceu").then_some(Said::Ours(EXPIRED));
+    fixed.or_else(longer).or_else(expired).unwrap_or_else(|| Said::Theirs(why.into()))
+}
+
 /// What Soloist would not take
-fn wrong(key: &str) -> Option<&'static str> {
+fn wrong(key: &str) -> Option<Tr> {
     match key.trim() {
-        "" => Some("Cole a chave antes de salvar"),
-        k if k.contains(char::is_whitespace) || k.contains(char::is_control) || k.len() > 4096 => Some("Isso não parece uma chave: ela não tem espaços"),
+        "" => Some(Tr("Cole a chave antes de salvar", "Paste the key before saving")),
+        k if k.contains(char::is_whitespace) || k.contains(char::is_control) || k.len() > 4096 => Some(Tr("Isso não parece uma chave: ela não tem espaços", "That doesn't look like a key: it has no spaces")),
         _ => None,
     }
 }
 
 /// Hands the key to Soloist, which keeps it. It goes through its input: what is in the command
 /// line can be seen by every program
-fn write_key(folder: &Path, key: &SecretString) -> Result<(), String> {
+fn write_key(folder: &Path, key: &SecretString) -> Result<(), Said> {
     let mut last = String::new();
     // The old one may still be leaving its folder
     for _ in 0..15 {
         let mut child = yt::quiet(folder.join("soloist.exe")).args(["setup-api-key", "--data-dir"]).arg(folder.join("data"))
-            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("O Soloist não abriu: {e}"))?;
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| Said::About(NOT_OPEN, e.to_string()))?;
         if let Some(mut pipe) = child.stdin.take() {
             let _ = key.expose_secret(|k| pipe.write_all(k.trim().as_bytes()).and_then(|_| pipe.write_all(b"\n")));
         }
-        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| Said::Theirs(e.to_string()))?;
         if out.status.success() {
             return Ok(());
         }
@@ -147,7 +169,7 @@ fn write_key(folder: &Path, key: &SecretString) -> Result<(), String> {
         }
         std::thread::sleep(Duration::from_millis(200));
     }
-    Err(format!("O Soloist não guardou a chave: {last}"))
+    Err(Said::About(Tr("O Soloist não guardou a chave: {}", "Soloist didn't keep the key: {}"), last))
 }
 
 impl Spotify {
@@ -170,7 +192,7 @@ impl Spotify {
     }
 
     pub fn expired(&self) -> bool {
-        self.state().trouble.as_deref().is_some_and(|t| t.contains("venceu"))
+        self.state().trouble == Some(EXPIRED.into())
     }
 
     pub fn login_state(&self) -> Login {
@@ -182,7 +204,7 @@ impl Spotify {
             return self.set_up(Setup::Failed(why.into()));
         }
         if !has_soloist() {
-            return self.set_up(Setup::Failed("Primeiro baixe o Soloist".into()));
+            return self.set_up(Setup::Failed(Tr("Primeiro baixe o Soloist", "Download Soloist first").into()));
         }
         if self.setup() == Setup::Saving {
             return;
@@ -269,18 +291,18 @@ impl Spotify {
     /// Why there are no songs
     pub fn why(&self) -> String {
         if self.expired() {
-            return "O Soloist venceu. Enter mostra onde baixar o novo".into();
+            return tr("O Soloist venceu. Enter mostra onde baixar o novo", "Soloist has expired. Enter shows where to download the new one").into();
         }
         if self.needs_login() && self.needs_setup() {
-            return "Falta configurar o Spotify. Enter abre as configurações".into();
+            return tr("Falta configurar o Spotify. Enter abre as configurações", "Spotify isn't set up yet. Enter opens the settings").into();
         }
         let s = self.state();
         match (&s.trouble, s.login) {
-            (Some(trouble), _) => trouble.clone(),
-            (_, Login::Out) => "Conectar o Spotify: abre o navegador para você entrar na sua conta".into(),
-            (_, Login::Waiting) => "Esperando você entrar no navegador. Enter abre a página de novo".into(),
-            _ if s.asked != s.answered => "buscando...".into(),
-            _ => "nenhuma música encontrada".into(),
+            (Some(trouble), _) => trouble.now(),
+            (_, Login::Out) => tr("Conectar o Spotify: abre o navegador para você entrar na sua conta", "Connect Spotify: opens the browser for you to sign in").into(),
+            (_, Login::Waiting) => tr("Esperando você entrar no navegador. Enter abre a página de novo", "Waiting for you to sign in, in the browser. Enter opens the page again").into(),
+            _ if s.asked != s.answered => tr("buscando...", "searching...").into(),
+            _ => tr("nenhuma música encontrada", "no songs found").into(),
         }
     }
 
@@ -338,7 +360,7 @@ impl Spotify {
             // It ends when its input closes, which also happens if metal falls
             let Some(Ok(mut child)) = program().map(|p| yt::quiet(p).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()) else {
                 drop(player);
-                return self.trouble("não achei o tocador do Spotify, o sp.exe");
+                return self.trouble(Tr("não achei o tocador do Spotify, o sp.exe", "couldn't find the Spotify player, sp.exe"));
             };
             let out = child.stdout.take().unwrap();
             player.0 = Some(child);
@@ -350,11 +372,11 @@ impl Spotify {
         let sent = pipe.is_some_and(|p| writeln!(p, "{order}").and_then(|_| p.flush()).is_ok());
         drop(player);
         if !sent {
-            self.trouble("o tocador do Spotify parou");
+            self.trouble(Tr("o tocador do Spotify parou", "the Spotify player stopped"));
         }
     }
 
-    fn trouble(&self, why: &str) {
+    fn trouble(&self, why: Tr) {
         self.state().trouble = Some(why.into());
         self.changed();
     }
@@ -367,7 +389,7 @@ impl Spotify {
         }
         if self.player.lock().unwrap().1 == which {
             self.state().login = Login::Unknown;
-            self.trouble("o tocador do Spotify parou");
+            self.trouble(Tr("o tocador do Spotify parou", "the Spotify player stopped"));
         }
     }
 
@@ -384,7 +406,7 @@ impl Spotify {
                     let mut s = self.state();
                     let came_in = login == Login::In && matches!(s.login, Login::Out | Login::Waiting);
                     s.login = login;
-                    s.trouble = said["why"].as_str().map(str::to_string);
+                    s.trouble = said["why"].as_str().map(told);
                     (came_in && s.asked != s.answered).then(|| s.asked.clone())
                 };
                 // What was typed before entering
@@ -401,7 +423,7 @@ impl Spotify {
                     }
                     s.answered = s.asked.clone();
                     s.songs = Arc::new(said["songs"].as_array().into_iter().flatten().filter_map(read).collect());
-                    s.trouble = said["why"].is_string().then(|| "o Spotify não respondeu à busca".into());
+                    s.trouble = said["why"].is_string().then(|| Tr("o Spotify não respondeu à busca", "Spotify didn't answer the search").into());
                     let songs = s.songs.clone();
                     s.pictures.retain(|uri, _| songs.iter().any(|v| v.uri == *uri));
                     songs.iter().filter(|v| !v.cover.is_empty() && !s.pictures.contains_key(&v.uri)).map(|v| (v.uri.clone(), v.cover.clone())).collect()
@@ -417,7 +439,7 @@ impl Spotify {
                     });
                 });
             }
-            Some("error") => self.state().trouble = said["why"].as_str().map(str::to_string),
+            Some("error") => self.state().trouble = said["why"].as_str().map(told),
             _ => return,
         }
         self.changed();

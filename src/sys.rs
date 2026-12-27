@@ -113,11 +113,8 @@ pub fn toggle_mute() {
 
 /// ("qui 24 dez", "15:42")
 pub fn clock() -> (String, String) {
-    const DAYS: [&str; 7] = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
-    const MONTHS: [&str; 12] = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
     let t = unsafe { GetLocalTime() };
-    let (day, month) = (DAYS[t.wDayOfWeek as usize % 7], MONTHS[(t.wMonth as usize + 11) % 12]);
-    (format!("{day} {} {month}", t.wDay), format!("{:02}:{:02}", t.wHour, t.wMinute))
+    (crate::lang::date((t.wDayOfWeek, t.wDay, t.wMonth)), format!("{:02}:{:02}", t.wHour, t.wMinute))
 }
 
 /// Year, month and day, from 1

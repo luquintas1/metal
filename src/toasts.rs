@@ -8,6 +8,8 @@
 //!
 //! What Windows tells about a notification is its program and its text. Its buttons and what
 //! exactly a click would open stay in the list of Windows.
+#[cfg(debug_assertions)]
+use crate::lang::tr;
 use crate::hub::{Hub, Snap};
 use crate::look::*;
 use crate::metal::{Flow, rippled};
@@ -492,7 +494,7 @@ fn card(s: &Toasts, i: usize, toast: &Toast) -> El {
     if !toast.body.is_empty() {
         words = words.child(t(toast.body.clone(), BODY, muted()).w_full().max_lines(2));
     }
-    let close = el().key(format!("close-{id}")).role("button").label(format!("Fechar: {}", toast.title)).size(24.0, 24.0).radius(radius() * 0.4).center().hover_fill(raised())
+    let close = el().key(format!("close-{id}")).role("button").label(tr!("Fechar: {}", "Close: {}", toast.title)).size(24.0, 24.0).radius(radius() * 0.4).center().hover_fill(raised())
         .on_press(move |s: &mut Toasts| s.feed.done(id))
         .child(icon(&CLOSE, 10.0).color(faint()));
     let round = radius().min(CARD.1 / 2.0);
@@ -522,9 +524,9 @@ pub fn view(s: &Toasts, _: &mut Cx<Toasts>) -> El {
 pub fn pretend(feed: &Feed) {
     let toast = |id, app: &str, name: &str, title: &str, body: &str| Toast { id, app: app.into(), name: name.into(), title: title.into(), body: body.into() };
     let now = Instant::now();
-    feed.show(toast(u32::MAX, "Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Microsoft Store", "Atualização instalada", ""), now);
-    feed.show(toast(u32::MAX - 1, "com.squirrel.Discord.Discord", "Discord", "Maria (#geral, Um servidor com um nome bem comprido)", "bora jogar?"), now);
-    let long = "Oi! Você consegue me mandar aquele arquivo da reunião de ontem? É para fechar a apresentação ainda hoje, e depois eu te devolvo com as mudanças.";
+    feed.show(toast(u32::MAX, "Microsoft.WindowsStore_8wekyb3d8bbwe!App", "Microsoft Store", tr("Atualização instalada", "Update installed"), ""), now);
+    feed.show(toast(u32::MAX - 1, "com.squirrel.Discord.Discord", "Discord", tr("Maria (#geral, Um servidor com um nome bem comprido)", "Maria (#general, A server with a really long name)"), tr("bora jogar?", "up for a game?")), now);
+    let long = tr("Oi! Você consegue me mandar aquele arquivo da reunião de ontem? É para fechar a apresentação ainda hoje, e depois eu te devolvo com as mudanças.", "Hi! Could you send me that file from yesterday's meeting? I want to finish the presentation today, and then I'll send it back to you with the changes.");
     feed.show(toast(u32::MAX - 2, "5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App", "WhatsApp", "João", long), now);
 }
 

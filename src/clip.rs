@@ -1,6 +1,7 @@
 //! What was copied, in the spotlight: Alt+4 there lists it, and Enter pastes one of them in the window
 //! that was in use before. It lives in memory only and never goes to the disk, the pinned ones too.
 //! What a password manager copies is left alone, and `/config` turns all of it off.
+use crate::lang::tr;
 use crate::look::*;
 use crate::search::fold;
 use crate::worker::SharedIndex;
@@ -99,17 +100,17 @@ impl What {
                         break;
                     }
                 }
-                if out.is_empty() { "(só espaços)".into() } else { out }
+                if out.is_empty() { tr("(só espaços)", "(only spaces)").into() } else { out }
             }
             What::Files(all, _) => all.iter().take(12).map(|p| name(p)).collect::<Vec<_>>().join(", "),
-            What::Image(p) => format!("Imagem {} × {}", p.size.0, p.size.1),
+            What::Image(p) => tr!("Imagem {} × {}", "Image {} × {}", p.size.0, p.size.1),
         }
     }
 
     fn about(&self) -> Option<String> {
         match self {
-            What::Text(text) => Some(text.trim().lines().count()).filter(|n| *n > 1).map(|n| format!("{n} linhas")),
-            What::Files(all, _) if all.len() > 1 => Some(format!("{} arquivos", all.len())),
+            What::Text(text) => Some(text.trim().lines().count()).filter(|n| *n > 1).map(|n| tr!("{n} linhas", "{n} lines")),
+            What::Files(all, _) if all.len() > 1 => Some(tr!("{} arquivos", "{} files", all.len())),
             What::Files(all, _) => all[0].rsplit_once('\\').map(|p| p.0.to_string()),
             What::Image(_) => None,
         }
@@ -127,7 +128,6 @@ pub struct Entry {
     what: Arc<What>,
     mark: u64,
     weight: usize,
-    pub title: String,
     folded: Arc<str>,
     pub pinned: bool,
     /// The program
@@ -136,6 +136,11 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Not kept: it may be in the other language the next time
+    pub fn title(&self) -> String {
+        self.what.title()
+    }
+
     /// Where it came from, when, and how much of it there is
     pub fn about(&self) -> String {
         let when = ago(self.at.elapsed());
@@ -161,11 +166,11 @@ impl Entry {
 
 fn ago(time: Duration) -> String {
     match time.as_secs() / 60 {
-        0 => "agora".into(),
-        m @ 1..60 => format!("há {m} min"),
-        m if m < 24 * 60 => format!("há {} h", m / 60),
-        m if m < 48 * 60 => "há 1 dia".into(),
-        m => format!("há {} dias", m / 60 / 24),
+        0 => tr("agora", "now").into(),
+        m @ 1..60 => tr!("há {m} min", "{m} min ago"),
+        m if m < 24 * 60 => tr!("há {} h", "{} h ago", m / 60),
+        m if m < 48 * 60 => tr("há 1 dia", "1 day ago").into(),
+        m => tr!("há {} dias", "{} days ago", m / 60 / 24),
     }
 }
 
@@ -204,14 +209,14 @@ impl Copies {
     /// Copied now. If it is already here it only comes to the top, pinned if it was
     fn keep(&self, what: What, from: String) {
         let mark = what.mark();
-        let title = what.title();
         let words = match &what {
             What::Text(text) => fold(&text.chars().take(SEARCHED).collect::<String>()),
             What::Files(all, _) => fold(&all.join("\n").chars().take(SEARCHED).collect::<String>()),
-            What::Image(_) => fold(&title),
+            // Found by either name
+            What::Image(p) => format!("imagem image {} × {}", p.size.0, p.size.1),
         };
-        let weight = what.weight() + words.len() + title.len();
-        let new = Entry { id: self.next.fetch_add(1, Ordering::Relaxed), what: Arc::new(what), mark, weight, title, folded: words.into(), pinned: false, from, at: Instant::now() };
+        let weight = what.weight() + words.len();
+        let new = Entry { id: self.next.fetch_add(1, Ordering::Relaxed), what: Arc::new(what), mark, weight, folded: words.into(), pinned: false, from, at: Instant::now() };
         self.change(|all| {
             let new = match all.iter().position(|e| e.mark == mark) {
                 Some(i) => Entry { from: new.from, at: new.at, ..all.remove(i) },
@@ -287,11 +292,11 @@ impl Copies {
         let text = |s: &str| What::Text(s.into());
         let files = |all: &[&str]| What::Files(all.iter().map(|s| s.to_string()).collect(), vec![]);
         let all = [
-            (text("Rua das Laranjeiras, 120, apto 31"), "Firefox"),
-            (files(&[r"C:\Users\ana\Documentos\orçamento 2027.xlsx"]), "Explorador de Arquivos"),
+            (text(tr("Rua das Laranjeiras, 120, apto 31", "120 Orange Street, apt 31")), "Firefox"),
+            (files(&[r"C:\Users\ana\Documentos\orçamento 2027.xlsx"]), tr("Explorador de Arquivos", "File Explorer")),
             (text("SELECT nome, total\r\nFROM pedidos\r\nWHERE total > 100\r\nORDER BY total DESC;"), "DBeaver"),
-            (files(&[r"C:\Users\ana\Imagens\praia.jpg", r"C:\Users\ana\Imagens\serra.jpg", r"C:\Users\ana\Imagens\coelho.png"]), "Explorador de Arquivos"),
-            (image(DIB, dib, None).unwrap(), "Ferramenta de Captura"),
+            (files(&[r"C:\Users\ana\Imagens\praia.jpg", r"C:\Users\ana\Imagens\serra.jpg", r"C:\Users\ana\Imagens\coelho.png"]), tr("Explorador de Arquivos", "File Explorer")),
+            (image(DIB, dib, None).unwrap(), tr("Ferramenta de Captura", "Snipping Tool")),
             (text("cargo test -j 3"), "Terminal"),
             (text("https://github.com/luquintas1/metal"), "Firefox"),
         ];
@@ -914,11 +919,11 @@ impl Clip {
 
     pub fn why(&self, typed: &str) -> &'static str {
         if !settings::now().copies {
-            "o histórico está desligado: ligue em /config, Geral"
+            tr("o histórico está desligado: ligue em /config, Geral", "the history is off: turn it on in /config, General")
         } else if typed.trim().is_empty() {
-            "nada copiado ainda. O que você copiar aparece aqui"
+            tr("nada copiado ainda. O que você copiar aparece aqui", "nothing copied yet. What you copy shows up here")
         } else {
-            "nada encontrado"
+            tr("nada encontrado", "nothing found")
         }
     }
 }
@@ -938,7 +943,7 @@ mod tests {
     }
 
     fn titles(c: &Copies, typed: &str) -> Vec<String> {
-        c.find(typed).into_iter().map(|e| e.title).collect()
+        c.find(typed).into_iter().map(|e| e.title()).collect()
     }
 
     /// `rows` from the top. 32 bits
@@ -983,7 +988,7 @@ mod tests {
         all.iter_mut().for_each(|e| e.weight = ROOM / 4);
         all[0].weight = ROOM * 2;
         trim(&mut all);
-        assert_eq!(all.iter().map(|e| e.title.as_str()).collect::<Vec<_>>(), ["number 99", "first"]);
+        assert_eq!(all.iter().map(|e| e.title()).collect::<Vec<_>>(), ["number 99", "first"]);
         c.clear();
         assert_eq!(titles(&c, ""), ["first"]);
         c.remove(c.find("")[0].id);
@@ -1198,7 +1203,7 @@ mod tests {
             assert!(there.starts_with(&bytes));
         }
         c.paste(c.find("b.txt")[0].clone(), 0);
-        wait("files again", &|| c.find("")[0].title == "b.txt");
+        wait("files again", &|| c.find("")[0].title() == "b.txt");
         assert!(matches!(take(other), Some(What::Files(all, _)) if all == ["C:\\a\\b.txt"]));
         println!("copied in {}", station());
     }
@@ -1214,5 +1219,14 @@ mod tests {
         c.clear();
         c.clear();
         assert!(!c.sure && c.all.find("").is_empty());
+    }
+
+    #[test]
+    fn it_says_when_in_both_languages() {
+        let all = || [5, 90, 7200, 90_000, 200_000].map(|s| ago(Duration::from_secs(s)));
+        assert_eq!(all(), ["agora", "há 1 min", "há 2 h", "há 1 dia", "há 2 dias"]);
+        settings::change(|s| s.language = 2);
+        assert_eq!(all(), ["now", "1 min ago", "2 h ago", "1 day ago", "2 days ago"]);
+        assert_eq!(What::Text(" ".into()).title(), "(only spaces)");
     }
 }

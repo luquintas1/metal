@@ -1,0 +1,93 @@
+# The shortcuts of the windows, while metal takes care of them (`/windows` in the search).
+#   keys (one or more) = what they do
+# You can also change them in /config, Keys tab: it is this same file. Saving it is enough.
+# A wrong line shows up in the bar. With no keys before the = the action has no shortcut.
+#
+#   focus, move, monitor  left right up down   focus, window and a whole workspace
+#   width, height         percentage of the screen
+#   space, send           number of the workspace: go to it, or take the window there
+#   layout                fibonacci main columns rows grid: the shape of the workspace
+#   next, previous, last  other workspaces
+#   max, full, float, min turn on and off
+#   cycle                 between the floating ones and the others
+#   promote               takes the window in use to the largest space
+#   close, pause, redraw, reload
+#   mode NAME             only the keys in [NAME] work, until `mode`
+#   off                   stops taking care of the windows (`/windows` turns it on again)
+#   mic                   mutes the microphone, or turns it on again
+#   run PROGRAM ...       no quotes around the path
+#   shot                  screenshot. Works even when the windows are left alone
+
+alt+h alt+left = focus left
+alt+l alt+right = focus right
+alt+k alt+up = focus up
+alt+j alt+down = focus down
+
+alt+shift+h alt+shift+left = move left
+alt+shift+l alt+shift+right = move right
+alt+shift+k alt+shift+up = move up
+alt+shift+j alt+shift+down = move down
+
+alt+u = width -2
+alt+p = width +2
+alt+o = height +2
+alt+i = height -2
+alt+r = mode resize
+
+alt+t = max
+alt+f = full
+alt+shift+space = float
+alt+m = min
+alt+c = cycle
+alt+g = promote
+alt+shift+q = close
+
+alt+s = next
+alt+a = previous
+alt+d = last
+alt+1 = space 1
+alt+2 = space 2
+alt+3 = space 3
+alt+4 = space 4
+alt+5 = space 5
+alt+6 = space 6
+alt+7 = space 7
+alt+8 = space 8
+alt+9 = space 9
+alt+shift+1 = send 1
+alt+shift+2 = send 2
+alt+shift+3 = send 3
+alt+shift+4 = send 4
+alt+shift+5 = send 5
+alt+shift+6 = send 6
+alt+shift+7 = send 7
+alt+shift+8 = send 8
+alt+shift+9 = send 9
+alt+win+1 = layout fibonacci
+alt+win+2 = layout main
+alt+win+3 = layout columns
+alt+win+4 = layout rows
+alt+win+5 = layout grid
+
+alt+shift+a = monitor left
+alt+shift+f = monitor right
+alt+shift+d = monitor up
+alt+shift+x = monitor down
+
+alt+shift+p = pause
+alt+shift+r = reload
+alt+shift+w = redraw
+alt+shift+e = off
+
+= mic
+
+alt+enter = run wt
+alt+e = run explorer
+alt+shift+s = shot
+
+[resize]
+h left = width -2
+l right = width +2
+k up = height +2
+j down = height -2
+escape enter = mode

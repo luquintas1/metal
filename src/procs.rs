@@ -1,6 +1,7 @@
 //! How much processor and memory each open program uses, and the end of one. Windows tells about all
 //! the processes in one answer, so no program has to be opened to be measured. Another thread asks,
 //! and only while somebody is looking.
+use crate::lang::{Tr, tr};
 use crate::hub::{Hub, Snap};
 use crate::mixer::{name_of, path_of};
 use rune::Waker;
@@ -57,7 +58,7 @@ pub struct Watch {
     /// While it is open. Without it the thread ends
     ask: Mutex<Option<Sender<Ask>>>,
     /// Why one could not be ended
-    refused: Mutex<HashMap<String, &'static str>>,
+    refused: Mutex<HashMap<String, Tr>>,
     /// What each file calls itself. It is written in the file, and that is slow
     names: Mutex<HashMap<String, String>>,
 }
@@ -80,7 +81,7 @@ impl Watch {
     }
 
     pub fn refused(&self, key: &str) -> Option<&'static str> {
-        lock(&self.refused).get(key).copied()
+        lock(&self.refused).get(key).map(|why| why.now())
     }
 
     pub fn open(self: &Arc<Self>, hub: &Arc<Hub>) {
@@ -157,7 +158,13 @@ impl Watch {
             Ask::Force(_) if p.guard == Guard::Free => p.all.iter().map(|&(pid, began)| end(pid, began)).collect(),
             _ => return,
         };
-        let why = if all.contains(&Outcome::Denied) { "é de um administrador: o Windows não deixa" } else if all.contains(&Outcome::Failed) { "o Windows não conseguiu encerrar" } else { return };
+        let why = if all.contains(&Outcome::Denied) {
+            Tr("é de um administrador: o Windows não deixa", "belongs to an administrator: Windows won't allow it")
+        } else if all.contains(&Outcome::Failed) {
+            Tr("o Windows não conseguiu encerrar", "Windows couldn't end it")
+        } else {
+            return;
+        };
         lock(&self.refused).insert(p.key, why);
         self.changed();
     }
@@ -372,8 +379,8 @@ fn group<'a>(all: &'a [(Process, f32)], path: impl Fn(&'a Process) -> &'a str, w
         let key = format!("{}{}", if path.is_empty() { &p.file } else { path }.to_lowercase(), if p.session == 0 { "|0" } else { "" });
         let i = *places.entry(key).or_insert_with_key(|key| {
             let name = match p.file.to_lowercase().as_str() {
-                "system" => "Sistema".into(),
-                "memcompression" | "memory compression" => "Memória comprimida".into(),
+                "system" => tr("Sistema", "System").into(),
+                "memcompression" | "memory compression" => tr("Memória comprimida", "Compressed memory").into(),
                 _ if path.is_empty() => p.file.trim_end_matches(".exe").into(),
                 _ => names.entry(path.into()).or_insert_with(|| name_of(path)).clone(),
             };

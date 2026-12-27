@@ -7,6 +7,7 @@
 //! for it. The monitor with the mouse goes first, and the others follow a moment later.
 //!
 //! Its thread has nothing to do until the shortcut. The big pictures only exist while it is open.
+use crate::lang::tr;
 use crate::keys::{self, Do};
 use crate::still::{self, Cut, Paper, Still};
 use crate::toasts::{Feed, Toast};
@@ -67,7 +68,7 @@ pub fn thumb(id: u32) -> Option<Pixels> {
 }
 
 fn says(id: u32, title: String, body: &str) -> Toast {
-    Toast { id, app: String::new(), name: "Foto da tela".into(), title, body: body.into() }
+    Toast { id, app: String::new(), name: tr("Foto da tela", "Screenshot").into(), title, body: body.into() }
 }
 
 fn small_picture(cut: &Cut) -> Pixels {
@@ -540,7 +541,7 @@ fn take(owner: HWND, part: impl FnOnce(&Still) -> RECT) {
     let Some(cut) = cut else { return };
     // The promise made before ends here: it is told by `WM_DESTROYCLIPBOARD`
     if !dib(&cut).is_some_and(|picture| hand(owner, picture)) {
-        return feed.show(says(new_id(), "Não deu para copiar".into(), "Outro programa está usando a área de transferência"), Instant::now());
+        return feed.show(says(new_id(), tr("Não deu para copiar", "Couldn't copy it").into(), tr("Outro programa está usando a área de transferência", "Another program is using the clipboard")), Instant::now());
     }
     drop(open);
     let shot = Arc::new(Shot { id: new_id(), thumb: small_picture(&cut), png: OnceLock::new() });
@@ -554,7 +555,7 @@ const THUMB: (i32, i32) = (192, 136);
 /// What nobody has to wait for
 fn after(feed: &Feed, shot: &Arc<Shot>, cut: Cut) {
     *LAST.lock().unwrap() = Some(shot.clone());
-    feed.show(says(shot.id, format!("{} × {} copiada", cut.wide, cut.tall), "Clique para salvar"), Instant::now());
+    feed.show(says(shot.id, tr!("{} × {} copiada", "{} × {} copied", cut.wide, cut.tall), tr("Clique para salvar", "Click to save")), Instant::now());
     sys::init_com();
     let _ = shot.png.set(png(&cut).ok());
     drop(cut);
@@ -654,7 +655,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
 /// "Captura de tela 2026-12-24 154210", as Windows calls its own
 fn name() -> String {
     let t = unsafe { GetLocalTime() };
-    format!("Captura de tela {}-{:02}-{:02} {:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    tr!("Captura de tela {}-{:02}-{:02} {:02}{:02}{:02}", "Screenshot {}-{:02}-{:02} {:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
 }
 
 /// Never over another one
@@ -689,7 +690,7 @@ pub fn save(feed: &Arc<Feed>, id: u32) {
         let saved = shot.png.wait().as_ref().and_then(|png| store(&folder()?, &name(), png).ok());
         match saved {
             Some(path) => sys::open(path.to_string_lossy(), ""),
-            None => feed.show(says(new_id(), "Não deu para salvar".into(), "A foto continua copiada"), Instant::now()),
+            None => feed.show(says(new_id(), tr("Não deu para salvar", "Couldn't save it").into(), tr("A foto continua copiada", "The picture is still copied")), Instant::now()),
         }
     });
 }
@@ -729,7 +730,7 @@ pub fn pretend(feed: &Feed) {
     let still = still::pretend(&[(RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, 1.0)], (0, 0));
     let cut = still.cut(&RECT { left: 200, top: 80, right: 1540, bottom: 800 }).unwrap();
     let shot = Shot { id: new_id(), thumb: small_picture(&cut), png: OnceLock::new() };
-    feed.show(says(shot.id, format!("{} × {} copiada", cut.wide, cut.tall), "Clique para salvar"), Instant::now());
+    feed.show(says(shot.id, tr!("{} × {} copiada", "{} × {} copied", cut.wide, cut.tall), tr("Clique para salvar", "Click to save")), Instant::now());
     *LAST.lock().unwrap() = Some(Arc::new(shot));
 }
 
