@@ -12,8 +12,8 @@ use crate::hub::{Hub, Snap};
 use crate::look::*;
 use crate::metal::{Flow, rippled};
 use crate::settings::{self, Settings};
-use crate::{dock, frost, place, sys};
-use rune::{Cx, El, Transition, Tx, Waker, WindowHandle, col, el, icon, row};
+use crate::{dock, frost, place, shot, sys};
+use rune::{Cx, El, SurfaceFit, Transition, Tx, Waker, WindowHandle, col, el, icon, row};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,6 +27,8 @@ use windows::core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, PWS
 
 /// Of each one
 const CARD: (f32, f32) = (360.0, 92.0);
+/// Of the picture in one about a screenshot
+const PHOTO: (f32, f32) = (96.0, 68.0);
 /// Between them, and around all of them
 const GAP: f32 = 8.0;
 /// On the screen at the same time. The older ones are still in the list of Windows
@@ -93,6 +95,8 @@ impl Feed {
     /// The newest is the first
     pub fn show(&self, toast: Toast, now: Instant) {
         self.change(|all| {
+            // Only the last screenshot can be saved
+            all.retain(|t| !(shot::mine(t.0.id) && shot::mine(toast.id)));
             all.insert(0, (toast, now + LASTS));
             all.truncate(MOST);
         });
@@ -100,17 +104,21 @@ impl Feed {
 
     /// Only these are still in the list of Windows: the others were read in another place
     fn keep(&self, ids: &HashSet<u32>) {
-        self.change(|all| all.retain(|t| ids.contains(&t.0.id)));
+        self.change(|all| all.retain(|t| ids.contains(&t.0.id) || shot::mine(t.0.id)));
     }
 
     fn clear(&self) {
-        self.change(Vec::clear);
+        self.change(|all| all.retain(|t| shot::mine(t.0.id)));
+    }
+
+    pub fn has(&self, id: u32) -> bool {
+        lock(&self.all).iter().any(|t| t.0.id == id)
     }
 
     /// The user has seen it, so it leaves the list of Windows too
     fn done(&self, id: u32) {
         self.change(|all| all.retain(|t| t.0.id != id));
-        if let Some(gone) = lock(&self.gone).as_ref() {
+        if let Some(gone) = lock(&self.gone).as_ref().filter(|_| !shot::mine(id)) {
             let _ = gone.send(id);
         }
     }
@@ -462,6 +470,10 @@ fn picture_key(app: &str) -> String {
 }
 
 fn open(s: &mut Toasts, toast: &Toast) {
+    if shot::mine(toast.id) {
+        shot::save(&s.feed, toast.id);
+        return s.feed.done(toast.id);
+    }
     let snap = s.hub.snap();
     match window_of(&snap, &toast.app) {
         Some(window) => dock::go(&snap, window),
@@ -484,8 +496,12 @@ fn card(s: &Toasts, i: usize, toast: &Toast) -> El {
         .on_press(move |s: &mut Toasts| s.feed.done(id))
         .child(icon(&CLOSE, 10.0).color(faint()));
     let round = radius().min(CARD.1 / 2.0);
+    let picture = match shot::thumb(id) {
+        Some(small) => el().size(PHOTO.0, PHOTO.1).pixels_fit(&small, SurfaceFit::Fit),
+        None => dock::picture(&s.hub, &picture_key(&toast.app), &toast.name, 32.0),
+    };
     let inside = row().w_full().h_full().pl(14.0).pr(8.0).py(10.0).gap(12.0)
-        .child(col().h_full().justify_center().child(dock::picture(&s.hub, &picture_key(&toast.app), &toast.name, 32.0)))
+        .child(col().h_full().justify_center().child(picture))
         .child(words.h_full().justify_center()).child(close);
     el().key(format!("toast-{id}")).role("button").label(format!("{}: {}", toast.name, toast.title))
         .absolute(left(), top(i)).size(CARD.0, CARD.1).clip_rounded(round).fill(bg())
@@ -614,6 +630,21 @@ mod tests {
         let feed = Feed::default();
         (1..=3).for_each(|id| feed.show(toast(id), Instant::now()));
         feed.keys_are(&[1, 3], &[3, 1]);
+    }
+
+    #[test]
+    fn a_screenshot_is_not_from_windows() {
+        let (feed, one, two) = (Feed::default(), 0xf0f0_0000, 0xf0f0_0001);
+        let (send, gone) = channel();
+        *lock(&feed.gone) = Some(send);
+        [1, one, two].into_iter().for_each(|id| feed.show(toast(id), Instant::now()));
+        // Only the last one, and Windows not having it in its list changes nothing
+        assert!(!feed.has(one));
+        feed.keys_are(&[1], &[two, 1]);
+        feed.clear();
+        feed.keys_are(&[], &[two]);
+        feed.done(two);
+        assert!(!feed.has(two) && gone.try_recv().is_err());
     }
 
     impl Feed {

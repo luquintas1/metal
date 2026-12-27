@@ -457,7 +457,7 @@ impl Tiler {
         for (i, k) in self.keys.iter().enumerate() {
             unsafe {
                 let _ = UnregisterHotKey(None, i as i32);
-                let on = !self.game && if self.paused { k.what == Do::Pause } else { k.mode == self.mode };
+                let on = !crate::shot::always(k) && !self.game && if self.paused { k.what == Do::Pause } else { k.mode == self.mode };
                 let mods = k.mods | if k.what.repeats() { 0 } else { MOD_NOREPEAT.0 };
                 if on && RegisterHotKey(None, i as i32, HOT_KEY_MODIFIERS(mods), k.code).is_err() {
                     busy.push(Taken { mods: k.mods, code: k.code, at: i, repeats: k.what.repeats() });
@@ -497,6 +497,7 @@ impl Tiler {
             Do::Run(line) => return run(line),
             Do::Mic => return crate::privacy::toggle(),
             Do::Off => return settings::change(|s| s.tiles = false),
+            Do::Shot => return crate::shot::shoot(),
             Do::Reload => {
                 self.read_keys();
                 return self.sync();
@@ -545,7 +546,7 @@ impl Tiler {
                 self.mode = name;
                 self.bind();
             }
-            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic => {}
+            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic | Do::Shot => {}
         }
         self.apply();
         if self.world.focused != old || self.world.focused.is_some_and(|f| f != sys::foreground()) {

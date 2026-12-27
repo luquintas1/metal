@@ -166,8 +166,11 @@ impl Cover {
             self.full = full;
         }
         let game = sys::game(front);
-        if std::mem::replace(&mut self.game, game) != game && let Some(tell) = hub.game.lock().unwrap().as_ref() {
-            let _ = tell.send(game);
+        if std::mem::replace(&mut self.game, game) != game {
+            crate::shot::game(game);
+            if let Some(tell) = hub.game.lock().unwrap().as_ref() {
+                let _ = tell.send(game);
+            }
         }
     }
 }

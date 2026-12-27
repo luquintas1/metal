@@ -16,6 +16,7 @@
 #   off                   para de cuidar das janelas (`/janelas` liga de novo)
 #   mic                   silencia o microfone, ou liga de novo
 #   run PROGRAMA ...      sem aspas no caminho
+#   shot                  foto da tela. Vale também sem cuidar das janelas
 
 alt+h alt+left = focus left
 alt+l alt+right = focus right
@@ -71,7 +72,7 @@ alt+win+5 = layout grid
 alt+shift+a = monitor left
 alt+shift+f = monitor right
 alt+shift+d = monitor up
-alt+shift+s = monitor down
+alt+shift+x = monitor down
 
 alt+shift+p = pause
 alt+shift+r = reload
@@ -82,6 +83,7 @@ alt+shift+e = off
 
 alt+enter = run wt
 alt+e = run explorer
+alt+shift+s = shot
 
 [resize]
 h left = width -2

@@ -42,6 +42,8 @@ pub enum Do {
     /// Mutes the microphone, or opens it
     Mic,
     Run(String),
+    /// Of the screen (`shot.rs`), and not of the windows
+    Shot,
     /// Goes to a window, wherever it is
     Reach(Id),
 }
@@ -77,6 +79,7 @@ impl Do {
             "reload" => alone(Do::Reload),
             "off" => alone(Do::Off),
             "mic" => alone(Do::Mic),
+            "shot" => alone(Do::Shot),
             "mode" => Some(Do::Mode(rest.into())),
             "run" => (!rest.is_empty()).then(|| Do::Run(rest.into())),
             _ => None,
@@ -212,6 +215,58 @@ fn read_file(path: &Path) -> Result<String, String> {
     }
 }
 
+/// What had Alt+Shift+S before the screenshots, exactly as it came
+const OLD: &str = "alt+shift+s = monitor down";
+
+/// A file from before the screenshots, with them. `None` if it already has them. The old line gives
+/// its keys away, if nobody changed it. Someone who did something else with the keys keeps them, and
+/// finds the action without any in `/config`
+fn with_shot(text: &str) -> Option<String> {
+    let file = read(text);
+    if file.lines.iter().any(|l| l.what == Do::Shot) {
+        return None;
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let is_free = |name: &&str| !file.keys.iter().any(|k| k.mode.is_empty() && Some((k.mods, k.code)) == key(name));
+    let old = file.lines.iter().find(|l| l.mode.is_empty() && lines[l.at].trim_start_matches('\u{feff}').trim_end() == OLD);
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let (text, at) = match old {
+        Some(l) => {
+            let other = ["alt+shift+x", "alt+shift+z", "alt+shift+c", "alt+shift+v"].into_iter().find(is_free);
+            (write(text, &[(l.at, other.map(String::from).into_iter().collect())]), l.at + 1)
+        }
+        // Before the modes: it is for always
+        None => (text.into(), lines.iter().position(|l| l.trim().starts_with('[')).unwrap_or(lines.len())),
+    };
+    let name = if old.is_some() || is_free(&"alt+shift+s") { "alt+shift+s = shot" } else { "= shot" };
+    let mut lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let start = lines[..at].concat();
+    let gap = if start.is_empty() || start.ends_with('\n') { "" } else { end };
+    Some(format!("{start}{gap}{name}{end}{}", lines.split_off(at).concat()))
+}
+
+/// Once for each computer: `mark` is there from then on, and who takes the action out stays without it
+fn renew_file(path: &Path, mark: &Path) {
+    if mark.exists() {
+        return;
+    }
+    // Who has no file has the one that comes with Metal
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let done = match with_shot(&text) {
+        Some(new) => std::fs::write(path, new).is_ok(),
+        None => true,
+    };
+    if done {
+        let _ = mark.parent().map(std::fs::create_dir_all);
+        let _ = std::fs::write(mark, "");
+    }
+}
+
+/// Before anybody reads the file. Only the Metal in use does it, and never the one that draws pictures
+pub fn renew() {
+    renew_file(&path(), &crate::local().join("keys-shot"));
+}
+
 struct Known {
     /// `None` leaves the disk alone
     path: Option<PathBuf>,
@@ -256,6 +311,7 @@ fn saved_at(path: &Path) -> Option<SystemTime> {
 /// They count from now on
 fn changed() {
     VERSION.fetch_add(1, Ordering::Release);
+    crate::shot::rebind();
     if tiler::on() {
         tiler::tell(Do::Reload);
     }
@@ -489,6 +545,48 @@ mod tests {
         assert_eq!(now().keys.len(), 2);
         std::fs::remove_file(&path).unwrap();
         save(&now(), &[]).unwrap_err();
+    }
+
+    #[test]
+    fn old_files_get_the_screenshots() {
+        let what = |text: &str, name: &str| read(text).keys.iter().find(|k| k.name == name && k.mode.is_empty()).map(|k| k.what.clone());
+        // Only that line is another one, and the rest stays as it is, to the last byte
+        let old = "\u{feff}# mine\r\nalt+shift+d = monitor up\r\nalt+shift+s = monitor down\r\n\r\n# end\r\n[resize]\r\nenter = mode\r\n";
+        let new = with_shot(old).unwrap();
+        assert_eq!(new, old.replace("alt+shift+s = monitor down\r\n", "alt+shift+x = monitor down\r\nalt+shift+s = shot\r\n"));
+        assert_eq!((with_shot(&new), read(&new).wrong), (None, None));
+        // The one that came before: the same as the one that comes now, but for the order
+        let before = include_str!("keys.txt").replace("alt+shift+s = shot\n", "").replace("alt+shift+x = monitor down", OLD);
+        let new = with_shot(&before).unwrap();
+        let sorted = |text: &str| { let mut l: Vec<String> = text.lines().map(String::from).collect(); l.sort(); l };
+        assert_eq!(sorted(&new), sorted(include_str!("keys.txt")));
+        // Keys that somebody already uses are not taken
+        let new = with_shot("alt+shift+x = close\nalt+shift+s = monitor down").unwrap();
+        assert_eq!(new, "alt+shift+x = close\nalt+shift+z = monitor down\nalt+shift+s = shot\n");
+        for own in ["alt+shift+s = max\n", "alt+shift+s alt+x = monitor down\n", "shift+alt+s = max\n"] {
+            let new = with_shot(&format!("{own}[resize]\nenter = mode\n")).unwrap();
+            assert_eq!(new, format!("{own}= shot\n[resize]\nenter = mode\n"));
+        }
+        // They were free
+        assert_eq!(what(&with_shot("alt+t = max").unwrap(), "alt+shift+s"), Some(Do::Shot));
+        assert_eq!(with_shot("[resize]\nalt+shift+s = max\n").unwrap(), "alt+shift+s = shot\n[resize]\nalt+shift+s = max\n");
+    }
+
+    #[test]
+    fn they_get_them_only_once() {
+        let dir = std::env::temp_dir().join(format!("metal-renew-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, mark) = (dir.join("keys.txt"), dir.join("Metal").join("keys-shot"));
+        renew_file(&path, &mark);
+        assert!(!path.exists() && !mark.exists(), "there was nothing to change");
+        std::fs::write(&path, format!("{OLD}\n")).unwrap();
+        renew_file(&path, &mark);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "alt+shift+x = monitor down\nalt+shift+s = shot\n");
+        // Who does not want it takes it out, and it does not come back
+        std::fs::write(&path, format!("{OLD}\n")).unwrap();
+        renew_file(&path, &mark);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{OLD}\n"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Presses keys for real: `cargo test catches -- --ignored`
