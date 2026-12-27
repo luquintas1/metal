@@ -28,7 +28,7 @@ pub fn eval(text: &str) -> Option<String> {
     (p.i == p.s.len() && v.is_finite()).then(|| format(v))
 }
 
-fn format(v: f64) -> String {
+pub fn format(v: f64) -> String {
     if v != 0.0 && (v.abs() >= 1e15 || v.abs() < 1e-9) {
         return format!("{v:e}").replace('.', ",");
     }

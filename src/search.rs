@@ -26,6 +26,8 @@ pub enum Action {
     /// Something of Windows, as `system` knows it
     Setting(&'static str),
     Copy(String),
+    /// An answer that has not come yet
+    Wait,
     Web(String),
 }
 

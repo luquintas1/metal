@@ -8,7 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and frankfurter.dev, for exchange rates, when you type a currency conversion.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -46,6 +46,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | --- | --- |
 | `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, configurações do Windows, arquivos, contas e `/comandos` |
 | `gerenciador de tarefas` no spotlight | Abre as ferramentas, as páginas das Configurações e o Painel de Controle do Windows. Vale o nome em português ou em inglês, em qualquer idioma do Windows, e também o que se quer mudar: `resolução`, `modo escuro`, `desinstalar`, `regedit` |
+| `10 pol em cm` no spotlight | Converte medidas, moedas e horários, e `Enter` copia o resultado. Veja [Conversões](#conversões) |
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
 | `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
@@ -106,6 +107,17 @@ em tela cheia, os atalhos continuam valendo.
 - O volume, e os interruptores: janelas, notificações, esconder o dock e a barra do Windows
 
 Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
+
+## Conversões
+
+No spotlight, com `em`, `para`, `in` ou `to`, em português ou em inglês, com ou sem acento. A resposta é a primeira linha.
+
+- **Medidas**: `180 lb em kg`, `72 f em c`, `100 km/h em mph`, `1h30 em min`, `1/2 pol em mm`. Comprimento, peso, volume, área, velocidade, tempo, temperatura, energia, potência, pressão e dados. Sem internet
+- **Dados**: KB, MB e GB vão de 1000 em 1000. Para contar de 1024 em 1024, como o Windows faz, use KiB, MiB e GiB. A linha diz qual foi usado. Galão, xícara (`cup`) e onça líquida são os dos Estados Unidos
+- **Moedas**: `50 usd em brl`, `R$ 100 em dólar`, `€20 em reais`, `5 mil reais em euros`. A linha mostra o dia da cotação. Ela é uma referência dos bancos centrais, não o preço de um banco ou cartão. Sem internet, vale a última guardada
+- **Horários**: `15h em tóquio`, `9:30 ny em lisboa`, `agora em londres`. O horário de verão é o do dia de hoje, pelos dados do Windows, e a linha avisa se lá já é outro dia
+- Sem dizer para o quê, `50 usd` vai para a moeda da região do Windows, `180 lb` para kg e `9:30 ny` para a hora daqui
+- `1.500` é mil e quinhentos ou um e meio conforme o formato de números do Windows. Na dúvida, a linha mostra o que foi entendido
 
 ## Stremio
 
@@ -175,6 +187,7 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
+- Ao digitar uma conversão de moeda, um pedido da tabela de cotações ao [frankfurter.dev](https://frankfurter.dev), no máximo a cada 6 horas. É sempre o mesmo pedido, da tabela toda: nem o valor nem as moedas saem daqui. A última fica em `%LOCALAPPDATA%\Metal\rates.json`
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
@@ -233,11 +246,14 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/corners.rs`, `src/frames.rs`: os cantos redondos e a borda da janela em foco
 - `src/metal.rs`: o metal líquido. Só se move por uns segundos, quando algo acontece ou o mouse passa em cima
 - `src/search.rs`, `src/open.rs`, `src/calc.rs`: o que a busca encontra, e a calculadora
+- `src/convert.rs`: as conversões do spotlight. `src/rates.rs`: as moedas e as cotações. `src/zones.rs`: as cidades e a hora em cada uma
 
 Para ver sem abrir janelas, com dados de exemplo:
 
     cargo run -- --window bar-0 --size 1920x32 --snap barra.png
     cargo run -- --window bar-0 --scene notebook --size 1920x32 --snap barra-notebook.png
+    cargo run -- --window spot --scene conversao --snap conversao.png
+    cargo run -- --window spot --scene conversao-dados --snap conversao-dados.png
     cargo run -- --window spot --scene youtube --snap youtube.png
     cargo run -- --window spot --scene stremio --snap stremio.png
     cargo run -- --window panel --scene mixer --snap mixer.png
