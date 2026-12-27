@@ -134,10 +134,11 @@ impl Hub {
         snap.settings = crate::settings::now();
         // Hidden, no time passes for it
         snap.pet = if snap.settings.bunny { crate::pet::look() } else { Default::default() };
-        snap.privacy = if snap.settings.privacy { crate::privacy::now() } else { Default::default() };
         snap.island = if snap.settings.island { self.island.load(Ordering::Relaxed) as f32 } else { 0.0 };
         {
             let mut old = lock(&self.snap);
+            // Read with the lock: an older one that came later would say muted of an open microphone
+            snap.privacy = crate::privacy::seen(snap.settings.privacy);
             if **old == snap {
                 return;
             }

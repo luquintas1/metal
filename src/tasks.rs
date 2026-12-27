@@ -241,10 +241,10 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
         Key::Down | Key::Tab => pick(s, if s.tasks.touched { (s.picked + 1) % n } else { 0 }),
         Key::Up => pick(s, if s.tasks.touched { (s.picked + n - 1) % n } else { n - 1 }),
         Key::Enter | Key::Delete if !s.tasks.touched => pick(s, 0),
-        Key::Enter if !s.sure && !s.tasks.lines[s.picked].program.windows.is_empty() => {
+        Key::Enter if !s.sure && s.tasks.lines.get(s.picked).is_some_and(|l| !l.program.windows.is_empty()) => {
             let snap = s.hub.snap();
-            if let Some(h) = snap.by_use(&s.tasks.lines[s.picked].program.windows).first() {
-                dock::go(&snap, *h);
+            if let Some(h) = s.tasks.lines.get(s.picked).and_then(|l| snap.by_use(&l.program.windows).first().copied()) {
+                dock::go(&snap, h);
                 tx.close_window();
             }
         }

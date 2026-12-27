@@ -564,7 +564,10 @@ fn take(window: HWND) -> Option<What> {
     // The first one is what the program gave, and Windows makes the other from it
     let own = *formats.iter().find(|f| matches!(**f, DIB | DIB5))?;
     let raw = c.get(own, RAW)?;
-    let png = Some(format("PNG")).filter(|f| formats.contains(f)).and_then(|f| c.get(f, PACKED));
+    // A screenshot of Metal's only promises it: asking would keep the clipboard from everybody until it is made
+    let mut pid = 0;
+    unsafe { GetWindowThreadProcessId(GetClipboardOwner().unwrap_or_default(), Some(&mut pid)) };
+    let png = Some(format("PNG")).filter(|f| pid != std::process::id() && formats.contains(f)).and_then(|f| c.get(f, PACKED));
     drop(c);
     image(own, raw, png)
 }

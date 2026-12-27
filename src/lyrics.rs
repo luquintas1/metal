@@ -74,6 +74,8 @@ impl Song {
 
 struct Inner {
     song: Option<Song>,
+    /// How many times only its length has changed
+    longer: u8,
     words: Words,
     kept: VecDeque<(Song, Words)>,
     /// The question that is out
@@ -91,9 +93,12 @@ pub struct Lyrics {
     work: Mutex<()>,
 }
 
+/// After this many lengths, it is a live one
+const LONGER: u8 = 3;
+
 impl Default for Lyrics {
     fn default() -> Self {
-        let inner = Inner { song: None, words: Words::Looking, kept: Default::default(), child: None, rest: None };
+        let inner = Inner { song: None, longer: 0, words: Words::Looking, kept: Default::default(), child: None, rest: None };
         Lyrics { inner: Mutex::new(inner), turn: Default::default(), wakers: Default::default(), work: Default::default() }
     }
 }
@@ -123,6 +128,12 @@ impl Lyrics {
         if s.song.as_ref() == Some(&song) && (s.words != Words::Silent || rests) {
             return s.words.clone();
         }
+        // The right length can come a moment after the name. In a live one it never stops growing
+        let same = s.song.as_ref().is_some_and(|o| (&o.title, &o.artist, &o.album) == (&song.title, &song.artist, &song.album) && o.seconds != song.seconds);
+        if same && s.longer >= LONGER {
+            return s.words.clone();
+        }
+        s.longer = if same { s.longer + 1 } else { 0 };
         let turn = self.turn.fetch_add(1, Ordering::AcqRel) + 1;
         if let Some(old) = &mut s.child {
             let _ = old.kill();
@@ -749,6 +760,21 @@ mod tests {
         assert_eq!(only(Ok(Some(live(90.0, true)))), (Ok(Words::Synced(Arc::new(parse(SAMPLE)))), 1));
         assert_eq!(only(Ok(None)), (Ok(Words::Missing), 2));
         assert_eq!(only(Err(REST)), (Err(REST), 1));
+    }
+
+    #[test]
+    fn a_live_song_that_keeps_growing_is_not_asked_all_the_time() {
+        let all = Arc::new(Lyrics::default());
+        let mut t = crate::island::tests::track(true).unwrap();
+        for seconds in 100..200 {
+            t.length = Duration::from_secs(seconds);
+            all.of(&t);
+        }
+        assert_eq!(all.turn.load(Ordering::Acquire), 1 + LONGER as u64);
+        // Another one is
+        t.title = "Another".into();
+        all.of(&t);
+        assert_eq!(all.turn.load(Ordering::Acquire), 2 + LONGER as u64);
     }
 
     #[test]

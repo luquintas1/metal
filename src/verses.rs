@@ -1,7 +1,9 @@
 //! The lyrics in the open island: the line that is sung is bright and in the middle, and glides to the
 //! next one with the music. The wheel reads ahead, and after a moment it goes back to the music. A click
 //! on a line goes to it. What they are comes from `lyrics.rs`.
-use crate::island::{self, Island};
+#[cfg(any(test, debug_assertions))]
+use crate::island;
+use crate::island::Island;
 use crate::look::*;
 use crate::lyrics::{self, Line, Words};
 use crate::media::{Order, Track};

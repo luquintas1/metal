@@ -178,7 +178,7 @@ fn read(session: &Session, (title, artist, album, art): &About) -> Result<Track>
     let (can, playing) = (info.Controls()?, info.PlaybackStatus()? == Status::Playing);
     let span = |ticks: i64| Duration::from_nanos(ticks.max(0) as u64 * 100);
     let start = time.StartTime()?.Duration;
-    let rate = info.PlaybackRate().and_then(|r| r.Value()).unwrap_or(1.0);
+    let rate = info.PlaybackRate().and_then(|r| r.Value()).ok().filter(|r| r.is_finite()).unwrap_or(1.0);
     let mut track = Track {
         title: title.clone(), artist: artist.clone(), album: album.clone(), art: art.clone(),
         app: session.SourceAppUserModelId()?.to_string_lossy(),

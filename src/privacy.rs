@@ -52,6 +52,8 @@ pub struct Look {
     pub mics: (usize, usize),
     /// The mute has just changed. Without anybody using the microphone nothing else would tell
     pub fresh: bool,
+    /// Metal muted them, and not somebody else
+    held: bool,
 }
 
 impl Look {
@@ -81,7 +83,7 @@ impl Look {
 
 #[cfg(not(test))]
 fn with<T>(f: impl FnOnce(&mut Look) -> T) -> T {
-    static NOW: Mutex<Look> = Mutex::new(Look { users: vec![], mics: (0, 0), fresh: false });
+    static NOW: Mutex<Look> = Mutex::new(Look { users: vec![], mics: (0, 0), fresh: false, held: false });
     f(&mut NOW.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
@@ -94,6 +96,17 @@ fn with<T>(f: impl FnOnce(&mut Look) -> T) -> T {
 
 pub fn now() -> Look {
     with(|l| l.clone())
+}
+
+/// What the bar shows. With the sign turned off, a microphone that Metal muted still has it: without
+/// it nobody would know, or could open it again
+pub fn seen(sign: bool) -> Look {
+    let l = now();
+    match sign {
+        true => l,
+        false if l.held && l.muted() => Look { users: vec![], fresh: true, ..l },
+        false => Look::default(),
+    }
 }
 
 // ---- What the user asks ----
@@ -114,7 +127,7 @@ fn wake() {
 /// microphone of who wanted to close it
 fn mute(on: bool) {
     if WAKE.get().is_none() {
-        return with(|l| l.mics.1 = if on { l.mics.0 } else { 0 });
+        return with(|l| (l.mics.1, l.held) = (if on { l.mics.0 } else { 0 }, on));
     }
     ORDER.store(if on { MUTE } else { UNMUTE }, Ordering::Release);
     wake();
@@ -647,6 +660,8 @@ fn mics(all: &IMMDeviceEnumerator, heard: &mut Vec<Heard>) -> windows::core::Res
         let main: Vec<String> = [eConsole, eCommunications].iter().filter_map(|role| id_of(&all.GetDefaultAudioEndpoint(eCapture, *role).ok()?).ok()).collect();
         let list = all.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
         let mut there = vec![];
+        // After sleeping, or with another driver, the old ones answer nothing and hear nothing
+        heard.retain(|h| h.volume.GetMute().is_ok());
         for i in 0..list.GetCount()? {
             let Ok(device) = list.Item(i) else { continue };
             let Ok(id) = id_of(&device) else { continue };
@@ -671,6 +686,23 @@ fn mics(all: &IMMDeviceEnumerator, heard: &mut Vec<Heard>) -> windows::core::Res
 fn set(heard: &[Heard], ids: &[String], on: bool) {
     for h in heard.iter().filter(|h| ids.contains(&h.id)) {
         let _ = unsafe { h.volume.SetMute(on, std::ptr::null()) };
+    }
+}
+
+/// Opens the ones that Metal muted, for when it goes away for good: nobody would know why they are mute
+pub fn give_back() {
+    let (_, ours) = load(&file());
+    if ours.is_empty() {
+        return;
+    }
+    sys::init_com();
+    let all: windows::core::Result<IMMDeviceEnumerator> = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) };
+    let mut heard = vec![];
+    if all.and_then(|all| mics(&all, &mut heard)).is_ok() {
+        set(&heard, &ours, false);
+        // One that is not here now has its turn if Metal ever comes back
+        let ours = ours.into_iter().filter(|id| !heard.iter().any(|h| h.id == *id)).collect();
+        save(&file(), &Hold { ours, ..Default::default() });
     }
 }
 
@@ -711,7 +743,7 @@ fn watch(hub: &Hub, event: HANDLE, all: Option<&IMMDeviceEnumerator>) {
         }
         told = true;
         fresh.take_if(|until| *until <= Instant::now());
-        let new = Look { users: users.clone(), mics: counts, fresh: fresh.is_some() && !users.iter().any(|u| u.mic) };
+        let new = Look { users: users.clone(), mics: counts, fresh: fresh.is_some() && !users.iter().any(|u| u.mic), held: hold.on };
         if with(|l| std::mem::replace(l, new.clone())) != new {
             hub.restyle();
         }
@@ -768,7 +800,7 @@ fn watch(hub: &Hub, event: HANDLE, all: Option<&IMMDeviceEnumerator>) {
 pub fn pretend(hub: &Hub, muted: bool, camera: bool) {
     let user = |name: &str, at: &str, mic, camera| User { name: name.into(), icon: String::new(), at: at.into(), mic, camera };
     with(|l| {
-        *l = Look { users: vec![user("Discord", r"C:\d\Discord.exe", true, camera), user("OBS Studio", r"C:\o\obs64.exe", true, false)], mics: (2, if muted { 2 } else { 0 }), fresh: false }
+        *l = Look { users: vec![user("Discord", r"C:\d\Discord.exe", true, camera), user("OBS Studio", r"C:\o\obs64.exe", true, false)], mics: (2, if muted { 2 } else { 0 }), fresh: false, held: muted }
     });
     let mut snap = (*hub.snap()).clone();
     snap.windows.push(crate::hub::Window { handle: 77, title: "Discord".into(), app_id: String::new(), exe: r"C:\d\Discord.exe".into() });

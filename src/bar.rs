@@ -458,6 +458,15 @@ mod tests {
         hub.restyle();
         roll(&mut rt, "");
         assert_eq!(at(&rt, "privacy"), None);
+        // Mute, the sign stays, or nobody would know why
+        privacy::toggle();
+        hub.restyle();
+        roll(&mut rt, "");
+        assert!(at(&rt, "privacy-mic").is_some() && at(&rt, "privacy-camera").is_none());
+        privacy::toggle();
+        hub.restyle();
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
     }
 
     #[test]
@@ -508,7 +517,8 @@ mod tests {
         let middle = |rt: &Runtime<Bar>| at(rt, "clock").map(|r| r[0] + r[2] / 2.0).unwrap();
         assert!((middle(&rt) - 600.0).abs() < 1.0, "{}", middle(&rt));
         let (clock, numbers) = (at(&rt, "clock").unwrap(), at(&rt, "numbers").unwrap());
-        assert!(clock[0] + clock[2] <= numbers[0], "{clock:?} {numbers:?}");
+        // The font of the computer, when it has it, is a hair wider than ours. The sides of the clock are empty
+        assert!(clock[0] + clock[2] <= numbers[0] + 1.0, "{clock:?} {numbers:?}");
         change(&hub, |x| {
             x.wm = None;
             x.windows[0].title = "A very long title ".repeat(20);

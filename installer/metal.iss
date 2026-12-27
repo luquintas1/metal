@@ -86,7 +86,14 @@ begin
 end;
 
 procedure CurUninstallStepChanged(Step: TUninstallStep);
+var
+  Code: Integer;
 begin
   if Step = usUninstall then
+  begin
     Leave;
+    { A microphone that metal muted would stay mute, with nobody left to say why }
+    if FileExists(ExpandConstant('{app}\metal.exe')) then
+      Exec(ExpandConstant('{app}\metal.exe'), '--unmute', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
 end;

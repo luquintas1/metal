@@ -225,8 +225,11 @@ fn main() {
         Some("--a-game") => return game::pretend(&args[2..]),
         #[cfg(debug_assertions)]
         Some("--shot") => return shot::draw_to(&args[2..]),
+        // The installer uses it when metal is removed
+        Some("--unmute") => return privacy::give_back(),
         Some("--restore") => {
             taskbar::show(0);
+            privacy::give_back();
             toasts::restore();
             return tiler::rescue();
         }
