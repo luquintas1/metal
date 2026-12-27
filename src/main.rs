@@ -14,6 +14,7 @@ mod bar;
 mod bunny;
 mod calc;
 mod care;
+mod clip;
 mod colors;
 mod corners;
 mod dock;
@@ -299,6 +300,7 @@ fn start(hub: &Arc<hub::Hub>, index: &worker::SharedIndex, focus: &Arc<frames::F
         corners::restyle();
         place::changed();
         tiler::restyle();
+        clip::follow();
     });
     hub.load_icons(load_icon);
     worker::run(hub.clone(), index.clone(), dirty, events);
@@ -423,18 +425,24 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
                 s.query.focused = true;
                 spot::refresh(s)
             }),
+            #[cfg(debug_assertions)]
+            ("copiar", |s| { s.clip.all.pretend(); s.query.focused = true; spot::history(s, true) }),
             ("busca", |s| { s.query = TextEdit::new("e"); s.query.focused = true; spot::refresh(s) }),
         ],
         ..AppSpec::without_init("Metal spotlight", spot::SIZE, spot::view)
     };
     let app = App::new(spec).windowless();
     let me = app.handle();
+    let copies = Arc::new(clip::Copies::default());
+    if std::env::args().len() == 1 {
+        clip::run(copies.clone(), index.clone());
+    }
     let (h, i, f, l) = (hub.clone(), index, flow.clone(), live.clone());
     let app = app
         .init({
             let (me, panel) = (me.clone(), panel.clone());
             move || spot::Spot {
-                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
+                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], clip: clip::Clip::new(copies), picked: 0,
                 sure: false, usage: spot::load_usage(), closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })

@@ -76,10 +76,10 @@ const SHARED: [usize; 4] = [0, WINDOWS + 1, WINDOWS + 2, WINDOWS + 3];
 pub const FONT: usize = 3;
 pub const WINDOWS: usize = 5;
 pub const GENERAL: usize = 9;
-pub const UPDATE: usize = 16;
-pub const DOCK: usize = 17;
-pub const KEYS: usize = 22;
-pub const SPOTIFY: usize = 23;
+pub const UPDATE: usize = 17;
+pub const DOCK: usize = 18;
+pub const KEYS: usize = 23;
+pub const SPOTIFY: usize = 24;
 const PAGES: [(&str, usize); 7] = [("Cores", 0), ("Letra", FONT), ("Janelas", WINDOWS), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
 /// The last page is only for who has the player
 fn pages() -> &'static [(&'static str, usize)] {
@@ -88,7 +88,7 @@ fn pages() -> &'static [(&'static str, usize)] {
 fn sets() -> usize {
     if sp::there() { SETS.len() } else { SPOTIFY }
 }
-static SETS: [Set; 24] = [
+static SETS: [Set; 25] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
@@ -104,6 +104,7 @@ static SETS: [Set; 24] = [
     Set::Switch("Ilha", |s| &mut s.island),
     Set::Switch("Notificações", |s| &mut s.toasts),
     Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
+    Set::Switch("Histórico do que é copiado", |s| &mut s.copies),
     Set::Switch("Atualizar sozinho", |s| &mut s.updates),
     Set::Update,
     Set::Choice("Posição", &settings::SIDES, |s| &mut s.dock.side),
