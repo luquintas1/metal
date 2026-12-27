@@ -31,6 +31,7 @@ mod keys;
 mod live;
 mod logo;
 mod look;
+mod lyrics;
 mod media;
 mod menu;
 mod metal;
@@ -65,6 +66,7 @@ mod timer;
 mod toasts;
 mod tree;
 mod update;
+mod verses;
 mod wm;
 mod worker;
 mod yt;
@@ -580,6 +582,12 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
                 ("aberta", |s| { island::pretend(s, true, false, None); s.open = true }),
                 #[cfg(debug_assertions)]
                 ("timer", |s| { island::pretend(s, false, true, None); s.open = true }),
+                #[cfg(debug_assertions)]
+                ("letra", |s| verses::pretend(s, verses::sample(true), 55)),
+                #[cfg(debug_assertions)]
+                ("letra-sem-tempo", |s| verses::pretend(s, verses::sample(false), 55)),
+                #[cfg(debug_assertions)]
+                ("letra-nenhuma", |s| verses::pretend(s, lyrics::Words::Missing, 55)),
                 #[cfg(debug_assertions)]
                 ("tocando", |s| island::pretend(s, true, true, None)),
                 #[cfg(debug_assertions)]
