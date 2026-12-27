@@ -282,7 +282,7 @@ fn cursor() -> (i32, i32) {
 
 /// Whether Windows does not let us change it: the program runs as administrator, and metal does not.
 /// It is asked for a change that changes nothing, only to see the answer
-fn locked(id: Id) -> bool {
+pub fn locked(id: Id) -> bool {
     let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING | SWP_ASYNCWINDOWPOS;
     unsafe { SetWindowPos(win(id), None, 0, 0, 0, 0, how) }.is_err_and(|e| e.code() == ERROR_ACCESS_DENIED.to_hresult())
 }

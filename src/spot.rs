@@ -1,4 +1,5 @@
 //! The spotlight: programs, windows, the settings of Windows, files, calculations and commands that start with "/".
+use crate::clip::{self, Clip, Press};
 use crate::frost::{self, Place};
 use crate::hub::{Hub, Snap};
 use crate::live::Live;
@@ -12,7 +13,7 @@ use crate::stremio::{self, After, Go, Stremio};
 use crate::worker::SharedIndex;
 use crate::yt::{self, Youtube};
 use crate::{convert, dock, open, sys, system, tasks, timer};
-use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, row, text_input};
+use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, icon, row, text_input};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -61,6 +62,7 @@ pub struct Spot {
     pub query: TextEdit,
     pub found: Vec<Found>,
     pub commands: Vec<usize>,
+    pub clip: Clip,
     pub picked: usize,
     pub sure: bool,
     pub usage: HashMap<String, u32>,
@@ -95,6 +97,7 @@ pub fn setup(s: &mut Spot, waker: Waker) {
     s.stremio.listen(waker.clone());
     s.tasks.watch.listen(waker.clone());
     s.rates.listen(waker.clone());
+    s.clip.all.listen(waker.clone());
     s.hub.listen(waker);
 }
 
@@ -116,13 +119,16 @@ pub fn poll(s: &mut Spot, _: f64, tx: &mut Tx) -> bool {
         s.sp.play(&song);
         tx.close_window();
     }
-    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version() + s.stremio.version() + s.rates.version();
+    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version() + s.stremio.version() + s.rates.version() + s.clip.all.version();
     let shown = s.me.as_ref().is_some_and(|m| m.is_visible());
-    let pictured = pictured(&s.query.text);
+    let pictured = s.clip.open || pictured(&s.query.text);
     if s.rates.news() && shown && !s.found.is_empty() {
         renew(s);
     }
     let news = std::mem::replace(&mut s.seen, version) != version && shown && (!s.found.is_empty() || pictured);
+    if news && s.clip.open {
+        s.picked = s.clip.again(&s.query.text, s.picked);
+    }
     if news && pictured {
         // The panel grows when they come
         animate(tx);
@@ -142,8 +148,49 @@ pub fn toggle(s: &mut Spot, tx: &mut Tx) {
         return tx.close_window();
     }
     s.query.clear();
+    s.clip.turn(false);
     refresh(s);
     open(s, tx);
+}
+
+/// What was copied, in place of the search, or the other way around. Nothing is typed yet in either
+pub fn history(s: &mut Spot, on: bool) {
+    s.query.clear();
+    s.clip.turn(false);
+    // Whatever was being looked for is over
+    refresh(s);
+    s.clip.turn(on);
+    refresh(s);
+}
+
+/// Something done to one of the copies, or to all, is on the screen at once
+fn change(s: &mut Spot, i: usize, f: fn(&mut Clip, usize)) {
+    f(&mut s.clip, i);
+    s.picked = s.clip.again(&s.query.text, s.picked);
+}
+
+/// With the mouse, which takes the focus out of the field
+fn clicked(s: &mut Spot, i: usize, f: fn(&mut Clip, usize), tx: &mut Tx) {
+    change(s, i, f);
+    s.query.focused = true;
+    tx.focus("query", false);
+    animate(tx);
+}
+
+/// The keys that come with Alt
+fn pressed(s: &mut Spot, press: Press, tx: &mut Tx) {
+    if s.me.as_ref().is_some_and(|m| !m.is_visible()) {
+        return;
+    }
+    let n = count(s);
+    match press {
+        Press::Switch => history(s, !s.clip.open),
+        Press::Enter => run(s, tx),
+        Press::Down if n > 0 => s.picked = (s.picked + 1) % n,
+        Press::Up if n > 0 => s.picked = (s.picked + n - 1) % n,
+        _ => {}
+    }
+    animate(tx);
 }
 
 /// As it was before a film that did not open. `restore` puts its page back
@@ -167,6 +214,8 @@ fn open(s: &mut Spot, tx: &mut Tx) {
     s.entrance = Some(Entrance::new());
     let place = OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: MIDDLE, align: Align::Center, inset: 0.0 };
     let me = s.me.as_ref().unwrap();
+    let to = me.clone();
+    s.clip.start(move |press| to.update(move |s, tx| pressed(s, press, tx)));
     me.place(DisplayTarget::UnderPointer, place);
     me.open();
     tx.focus("query", false);
@@ -206,6 +255,7 @@ pub fn on_focus(s: &mut Spot, focused: bool, tx: &mut Tx) {
         s.stremio.clear();
         s.tasks.close();
         s.rates.rest();
+        s.clip.leave();
         tx.close_window();
     }
 }
@@ -231,6 +281,11 @@ pub fn refresh(s: &mut Spot) {
     s.found.clear();
     s.commands.clear();
     s.rates.rest();
+    if s.clip.open {
+        // Nobody measures the programs behind it
+        s.tasks.close();
+        return s.clip.search(&s.query.text);
+    }
     if let Some(wanted) = yt::wanted(&s.query.text) {
         return s.yt.search(wanted);
     }
@@ -260,7 +315,7 @@ pub fn refresh(s: &mut Spot) {
 }
 
 fn count(s: &Spot) -> usize {
-    if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else if tasks::wanted(&s.query.text).is_some() { s.tasks.lines.len() } else { s.found.len().max(s.commands.len()) }
+    if s.clip.open { s.clip.shown.len() } else if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else if tasks::wanted(&s.query.text).is_some() { s.tasks.lines.len() } else { s.found.len().max(s.commands.len()) }
 }
 
 fn set_up_spotify(s: &Spot) {
@@ -273,6 +328,12 @@ fn set_up_spotify(s: &Spot) {
 }
 
 fn run(s: &mut Spot, tx: &mut Tx) {
+    if s.clip.open {
+        if s.clip.paste(s.picked) {
+            tx.close_window();
+        }
+        return;
+    }
     if yt::wanted(&s.query.text).is_some() {
         if let Some(video) = s.yt.ready().get(s.picked) {
             yt::play(video);
@@ -410,6 +471,28 @@ fn as_app(browser: &str) -> Option<&'static str> {
 
 fn on_key(s: &mut Spot, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let n = count(s);
+    // When another program does not let it be caught before
+    if matches!(&ev.key, Key::Text(c) if c == "4") && ev.mods.alt && !ev.mods.ctrl && !ev.mods.shift {
+        pressed(s, Press::Switch, tx);
+        return true;
+    }
+    if s.clip.open {
+        // In the middle of what is typed it is still a letter that goes
+        let end = s.query.focus == s.query.text.len() && s.query.anchor == s.query.focus;
+        match ev.key {
+            Key::Escape => history(s, false),
+            Key::Command('p') => change(s, s.picked, Clip::pin),
+            Key::Delete if ev.mods.ctrl && ev.mods.shift => change(s, s.picked, |c, _| c.clear()),
+            Key::Delete if end && !ev.mods.ctrl => change(s, s.picked, Clip::remove),
+            Key::Down | Key::Tab | Key::Up if n > 0 => {
+                (s.clip.sure, s.clip.full) = (false, false);
+                s.picked = (s.picked + if ev.key == Key::Up { n - 1 } else { 1 }) % n;
+            }
+            _ => return false,
+        }
+        animate(tx);
+        return true;
+    }
     match ev.key {
         Key::Down | Key::Tab if n > 0 => (s.picked, s.sure) = ((s.picked + 1) % n, false),
         Key::Up if n > 0 => (s.picked, s.sure) = ((s.picked + n - 1) % n, false),
@@ -540,14 +623,63 @@ fn programs(s: &Spot) -> El {
     list(s.picked - first, ROW).on_hover_change(|s: &mut Spot, on, _: &mut Tx| s.tasks.over = on).children(rows.collect::<Vec<_>>())
 }
 
+/// What was copied. The picked one can be pinned, or forgotten
+fn copied(s: &Spot) -> El {
+    let all = &s.clip.shown;
+    if all.is_empty() {
+        return why(s.clip.why(&s.query.text).into());
+    }
+    let first = (s.picked + 1).saturating_sub(yt::SHOWN);
+    let rows = all.iter().enumerate().skip(first).take(yt::SHOWN).map(|(i, e)| {
+        let button = |key: &'static str, label: &'static str, go: fn(&mut Clip, usize), sign: El| at_once(el().key(key)).role("button").label(label).size(26.0, 26.0).radius(radius() * 0.4).center().hover_fill(hover())
+            .on_press(move |s: &mut Spot, tx: &mut Tx| {
+                clicked(s, i, go, tx);
+            }).child(sign);
+        let line = choice(s, i, yt::ROW, &e.title).child(e.picture()).child(words(s, i, &e.title, &e.about()));
+        if i == s.picked {
+            line.child(button("pin", if e.pinned { "Desafixar" } else { "Fixar" }, Clip::pin, clip::pin_icon(e.pinned)))
+                .child(button("forget", "Apagar do histórico", Clip::remove, icon(&CLOSE, 11.0).color(faint())))
+        } else if e.pinned {
+            line.child(at_once(el()).size(26.0, 26.0).center().child(clip::pin_icon(true)))
+        } else {
+            line
+        }
+    });
+    list(s.picked - first, yt::ROW).children(rows.collect::<Vec<_>>())
+}
+
 fn glyph(s: &'static str) -> El {
     el().size(20.0, 20.0).center().child(t(s, STRONG, accent()))
+}
+
+fn hint(key: &'static str, what: &'static str) -> El {
+    at_once(row()).gap(6.0).child(at_once(t(key, SMALL, muted()))).child(at_once(t(what, SMALL, faint())))
+}
+
+/// Of the history, with the way to empty it at the end
+fn kept_hints(s: &Spot) -> Vec<El> {
+    let pinned = s.clip.shown.get(s.picked).is_some_and(|e| e.pinned);
+    let mut out = vec![hint("enter", if s.clip.pastes() { "colar" } else { "copiar" })];
+    if s.clip.full {
+        out.push(at_once(t("não cabe mais nenhum fixado", SMALL, accent())));
+    } else {
+        out.extend([hint("ctrl+p", if pinned { "desafixar" } else { "fixar" }), hint("del", "apagar"), hint("esc", "voltar")]);
+    }
+    out.push(at_once(el()).grow(1.0));
+    if s.clip.shown.iter().any(|e| !e.pinned) {
+        let (text, color) = if s.clip.sure { ("limpar mesmo?", accent()) } else { ("limpar tudo", faint()) };
+        out.push(at_once(row().key("clear")).role("button").label("Limpar o histórico").h(22.0).px(8.0).center_y().radius(radius() * 0.3).hover_fill(hover())
+            .on_press(|s: &mut Spot, tx: &mut Tx| {
+                clicked(s, 0, |c, _| c.clear(), tx);
+            }).child(at_once(t(text, SMALL, color))));
+    }
+    out
 }
 
 pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
     let field = text_input(&s.query, sized(LARGE.lh(24.0))).key("query").label("Pesquisar").single_line().grow(1.0)
         .color(ink()).caret_color(accent())
-        .placeholder("apps, janelas, configurações, arquivos, contas ou /comandos", faint())
+        .placeholder(if s.clip.open { "o que você copiou" } else { "apps, janelas, configurações, arquivos, contas ou /comandos" }, faint())
         .on_edit(|s: &mut Spot| &mut s.query)
         .on_input_key(on_key)
         .on_input_change(on_change)
@@ -556,10 +688,13 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
         .children(frost::sheet(Place::Middle, SIZE))
         .on_press(|_: &mut Spot| {})
         .child(row().w_full().h(58.0).px(20.0).gap(14.0).center_y().child(t("❯", LARGE, accent())).child(field));
-    let (youtube, spotify) = (yt::wanted(&s.query.text).is_some(), sp::wanted(&s.query.text).is_some());
-    let stremio = stremio::wanted(&s.query.text).is_some();
-    let processes = tasks::wanted(&s.query.text).is_some();
-    if youtube {
+    let copies = s.clip.open;
+    let (youtube, spotify) = (!copies && yt::wanted(&s.query.text).is_some(), !copies && sp::wanted(&s.query.text).is_some());
+    let stremio = !copies && stremio::wanted(&s.query.text).is_some();
+    let processes = !copies && tasks::wanted(&s.query.text).is_some();
+    if copies {
+        panel = panel.child(at_once(rule().key("list-rule"))).child(copied(s));
+    } else if youtube {
         panel = panel.child(at_once(rule().key("list-rule"))).child(videos(s));
     } else if spotify {
         panel = panel.child(at_once(rule().key("list-rule"))).child(songs(s));
@@ -590,10 +725,11 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
         }
         panel = panel.child(at_once(rule().key("list-rule"))).child(list);
     }
-    let hint = |key: &'static str, what: &'static str| row().gap(6.0).child(t(key, SMALL, muted())).child(t(what, SMALL, faint()));
     panel = panel.child(rule().key("hints-rule")).child(
         row().key("hints").w_full().h(30.0).px(20.0).gap(18.0).center_y().fill(crate::look::panel())
-            .child(hint("↑↓", "escolher")).child(hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else if processes { "fechar o programa" } else { "abrir" })).child(hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" })).child(hint("/", "comandos")),
+            .child(hint("↑↓", "escolher")).children(if copies { kept_hints(s) } else { vec![
+                hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else if processes { "fechar o programa" } else { "abrir" }), hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" }), hint("/", "comandos"), hint("alt+4", "copiados"),
+            ] }),
     );
     // The part below the panel is empty, but it is still this window
     let mut all = el().w_full().padding(2.0);
@@ -612,7 +748,7 @@ mod tests {
 
     fn spot() -> Runtime<Spot> {
         let state = Spot {
-            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), tasks: Default::default(), rates: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
+            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), tasks: Default::default(), rates: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![], clip: Clip::default(),
             picked: 0, sure: false, usage: HashMap::new(), closed: Instant::now(), seen: 0, entrance: None,
         };
         let spec = AppSpec::<Spot> { poll: Some(poll), ..AppSpec::without_init("spot", SIZE, view) };
@@ -795,6 +931,72 @@ mod tests {
         rt.update(run);
         assert!(!rt.state.sure && rt.state.query.text == "/processos o");
         assert_eq!(rt.state.tasks.about(&rt.state.tasks.lines[0], false, "").0, "ainda aberto. Dá para forçar");
+    }
+
+    #[test]
+    fn alt_4_shows_what_was_copied() {
+        let mut rt = spot();
+        rt.update(|s, _| s.clip.all.pretend());
+        let four = |rt: &mut Runtime<Spot>| {
+            let key = KeyEvent { key: Key::Text("4".into()), mods: rune::Mods { alt: true, ..Default::default() } };
+            rt.key(key);
+            rt.frame(STEP);
+        };
+        press(&mut rt, Key::Text("/".into()));
+        roll(&mut rt, "");
+        four(&mut rt);
+        roll(&mut rt, "");
+        assert!(rt.state.clip.open && rt.state.query.text.is_empty() && rt.state.commands.is_empty());
+        assert_eq!((rt.state.clip.shown.len(), at(&rt, "row-0").unwrap()[3]), (7, yt::ROW));
+        // A command is only something to look for
+        "/yt x".chars().for_each(|c| press(&mut rt, Key::Text(c.into())));
+        // Why there is nothing fades in, which is slower
+        (0..60).for_each(|_| { rt.frame(STEP); });
+        assert!(at(&rt, "why").is_some());
+        four(&mut rt);
+        assert!(!rt.state.clip.open && rt.state.query.text.is_empty());
+        four(&mut rt);
+        "sao".chars().for_each(|c| press(&mut rt, Key::Text(c.into())));
+        press(&mut rt, Key::Escape);
+        roll(&mut rt, "");
+        assert!(!rt.state.clip.open && at(&rt, "row-0").is_none());
+        // Without Alt it is a number like the others
+        press(&mut rt, Key::Text("4".into()));
+        rt.frame(STEP);
+        assert_eq!((rt.state.query.text.as_str(), rt.state.clip.open), ("4", false));
+    }
+
+    #[test]
+    fn what_was_copied_can_be_pinned_and_forgotten() {
+        let mut rt = spot();
+        rt.update(|s, _| {
+            s.clip.all.pretend();
+            history(s, true);
+        });
+        roll(&mut rt, "");
+        press(&mut rt, Key::Down);
+        let title = rt.state.clip.shown[1].title.clone();
+        let command = |c, shift| KeyEvent { key: c, mods: rune::Mods { ctrl: true, cmd: true, shift, ..Default::default() } };
+        rt.key(command(Key::Command('p'), false));
+        roll(&mut rt, "");
+        assert!(rt.state.clip.shown[1].pinned && rt.state.picked == 1);
+        press(&mut rt, Key::Up);
+        press(&mut rt, Key::Delete);
+        roll(&mut rt, "");
+        // The next one takes its place
+        assert_eq!((rt.state.picked, rt.state.clip.shown.len(), &rt.state.clip.shown[0].title), (0, 6, &title));
+        // With the mouse: the button is not the row
+        let r = at(&rt, "forget").unwrap();
+        rt.pointer_down(r[0] + 5.0, r[1] + 5.0);
+        rt.pointer_up(r[0] + 5.0, r[1] + 5.0);
+        roll(&mut rt, "");
+        assert_eq!(rt.state.clip.shown.len(), 5);
+        rt.key(command(Key::Delete, true));
+        roll(&mut rt, "");
+        assert_eq!(rt.state.clip.shown.len(), 5);
+        rt.key(command(Key::Delete, true));
+        roll(&mut rt, "");
+        assert!(rt.state.clip.shown.iter().all(|e| e.pinned) && rt.state.clip.shown.len() == 1);
     }
 
     #[test]

@@ -8,8 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and frankfurter.dev, for exchange rates, when you type a currency conversion.
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and LRCLIB only while you have the lyrics of a song open.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and frankfurter.dev, for exchange rates, when you type a currency conversion. LRCLIB is only contacted while you have the lyrics of a song open. The clipboard history (`Alt-Space`, then `Alt-4`) is kept in memory only, and can be turned off too.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -48,13 +47,14 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, configurações do Windows, arquivos, contas e `/comandos` |
 | `gerenciador de tarefas` no spotlight | Abre as ferramentas, as páginas das Configurações e o Painel de Controle do Windows. Vale o nome em português ou em inglês, em qualquer idioma do Windows, e também o que se quer mudar: `resolução`, `modo escuro`, `desinstalar`, `regedit` |
 | `10 pol em cm` no spotlight | Converte medidas, moedas e horários, e `Enter` copia o resultado. Veja [Conversões](#conversões) |
+| `Alt-Espaço` e depois `Alt-4` | O histórico do que você copiou: textos, imagens e arquivos. `Enter` cola na janela em que você estava. Veja [Área de transferência](#área-de-transferência) |
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
 | `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
-| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `/processos` no spotlight | Lista os programas abertos, com o processador e a memória de cada um. O que vem depois filtra: `/processos chrome`. `Enter` duas vezes fecha. Veja [Processos](#processos) |
+| `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, se guarda o que é copiado, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
@@ -146,6 +146,20 @@ No spotlight, com `em`, `para`, `in` ou `to`, em português ou em inglês, com o
 - **Horários**: `15h em tóquio`, `9:30 ny em lisboa`, `agora em londres`. O horário de verão é o do dia de hoje, pelos dados do Windows, e a linha avisa se lá já é outro dia
 - Sem dizer para o quê, `50 usd` vai para a moeda da região do Windows, `180 lb` para kg e `9:30 ny` para a hora daqui
 - `1.500` é mil e quinhentos ou um e meio conforme o formato de números do Windows. Na dúvida, a linha mostra o que foi entendido
+
+## Área de transferência
+
+`Alt-Espaço` e `Alt-4` mostram o que foi copiado desde que o metal abriu, do mais novo para o mais antigo, com o programa de onde veio e há quanto tempo.
+Com o spotlight fechado, `Alt-4` continua indo ao workspace 4.
+
+- Digite para filtrar, sem precisar de acentos. O nome do programa também vale
+- `Enter` ou um clique: cola na janela em que você estava. Se ela não deixa, como as de administrador, só copia, e o rodapé diz `copiar` em vez de `colar`
+- `Ctrl-P`: fixa ou desafixa. `Delete`: apaga do histórico. `Ctrl-Shift-Delete` duas vezes, ou **limpar tudo**: apaga todos, menos os fixados
+- `Esc`, ou `Alt-4` de novo: volta à busca
+
+Tudo fica só na memória, nunca no disco, e some quando o metal fecha, também os fixados. O que os gerenciadores de senhas marcam como secreto não entra.
+Cabem 100 itens e 64 MB, com até 30 fixados; os mais antigos saem primeiro. Textos acima de 4 MB e imagens grandes demais (80 MB sem compressão) ficam de fora.
+De um texto volta só o texto, sem a formatação. Para desligar, e esquecer tudo: `/config`, **Geral**, **Histórico do que é copiado**.
 
 ## Stremio
 
@@ -278,6 +292,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/pet.rs`: o que o coelhinho precisa, e o que o tempo e os cuidados mudam. `src/care.rs`: a casinha. `src/hop.rs`: o jogo
 - `src/corners.rs`, `src/frames.rs`: os cantos redondos e a borda da janela em foco
 - `src/metal.rs`: o metal líquido. Só se move por uns segundos, quando algo acontece ou o mouse passa em cima
+- `src/clip.rs`: o histórico do que é copiado. `cargo test copies_for_real -- --ignored` o testa com uma área de transferência só dele, sem tocar na sua
 - `src/search.rs`, `src/open.rs`, `src/calc.rs`: o que a busca encontra, e a calculadora
 - `src/convert.rs`: as conversões do spotlight. `src/rates.rs`: as moedas e as cotações. `src/zones.rs`: as cidades e a hora em cada uma
 
@@ -289,6 +304,7 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window spot --scene conversao-dados --snap conversao-dados.png
     cargo run -- --window spot --scene youtube --snap youtube.png
     cargo run -- --window spot --scene stremio --snap stremio.png
+    cargo run -- --window spot --scene copiar --snap copiar.png
     cargo run -- --window panel --scene mixer --snap mixer.png
     cargo run -- --window panel --scene config --snap config.png
     cargo run -- --window panel --scene janelas --snap config-janelas.png
