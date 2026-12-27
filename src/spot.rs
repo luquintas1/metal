@@ -13,26 +13,29 @@ use crate::sp::{self, Spotify};
 use crate::stremio::{self, After, Go, Stremio};
 use crate::worker::SharedIndex;
 use crate::yt::{self, Youtube};
-use crate::{convert, dock, open, sys, system, tasks, timer};
+use crate::{convert, dock, nvim, open, sys, system, tasks, timer};
 use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, icon, row, text_input};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Tall enough for the rows with pictures, and for all the commands
+/// Tall enough for the rows with pictures, and for the commands that are seen at once
 pub const SIZE: (f32, f32) = (700.0, {
-    let (pictures, commands) = (yt::SHOWN as f32 * yt::ROW, COMMANDS.len() as f32 * ROW);
+    let (pictures, commands) = (yt::SHOWN as f32 * yt::ROW, SEEN as f32 * ROW);
     58.0 + 12.0 + 32.0 + 4.0 + if pictures > commands { pictures } else { commands }
 });
 const ROWS: usize = 8;
+/// Commands. More would not fit in the screen, and the panel would take long to open
+const SEEN: usize = 16;
 
 /// Name, what it does, whether it asks again before doing it. The first name is the one `run` knows
-const COMMANDS: [(Tr, Tr, bool); 17] = [
+const COMMANDS: [(Tr, Tr, bool); 18] = [
     (Tr::same("/yt"), Tr("Busca vídeos no YouTube. Ex.: /yt lofi", "Finds videos on YouTube. E.g. /yt lofi"), false),
     (Tr::same("/timer"), Tr("Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", "Counts down on the island. E.g. /timer 10, /timer 1h30. 0 stops it"), false),
     (Tr::same("/sp"), Tr("Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", "Plays Spotify songs without opening Spotify. E.g. /sp tim maia"), false),
     (Tr::same("/stremio"), Tr("Filmes e séries dos seus addons. Ex.: /stremio matrix, /stremio addons", "Movies and series from your addons. E.g. /stremio matrix, /stremio addons"), false),
+    (Tr::same("/nvim"), Tr("Abre um projeto no Neovim. Ex.: /nvim metal", "Opens a project in Neovim. E.g. /nvim metal"), false),
     (Tr::same("/twitter"), Tr("Abre o X em uma janela própria", "Opens X in a window of its own"), false),
     (Tr("/coelho", "/bunny"), Tr("Abre a casinha do coelhinho: comida, banho, sono e o jogo", "Opens the bunny's little house: food, bath, sleep and the game"), false),
     (Tr::same("/config"), Tr("Tema, cor, cantos, espaço entre janelas e o que o metal mostra", "Theme, color, corners, space between windows and what metal shows"), false),
@@ -311,11 +314,17 @@ pub fn refresh(s: &mut Spot) {
         return s.tasks.look(&s.hub, wanted);
     }
     s.tasks.close();
+    if let Some(wanted) = nvim::wanted(&s.query.text).filter(|_| nvim::there()) {
+        let index = s.index.read().unwrap().clone();
+        s.found = nvim::search(&index.projects, &index.files, &s.usage, wanted, &crate::home(), ROWS);
+        return;
+    }
     let query = s.query.text.trim().to_lowercase();
     if query.starts_with('/') {
         let query = if timing(&query).is_some() { "/timer" } else { &query };
         s.commands = commands(query);
         s.commands.retain(|&i| sp::there() || !COMMANDS[i].0.0.starts_with("/sp"));
+        s.commands.retain(|&i| nvim::there() || COMMANDS[i].0.0 != "/nvim");
         return;
     }
     let index = s.index.read().unwrap().clone();
@@ -395,7 +404,7 @@ fn run(s: &mut Spot, tx: &mut Tx) {
         }
         let time = timing(&s.query.text).and_then(timer::parse);
         let (name, shown) = (name.0, name.now());
-        if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/processos" || name == "/timer" && time.is_none() {
+        if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/nvim" || name == "/processos" || name == "/timer" && time.is_none() {
             // Ready for what to look for, or for how long
             s.query = TextEdit::new(format!("{shown} "));
             s.query.focused = true;
@@ -443,6 +452,12 @@ fn run(s: &mut Spot, tx: &mut Tx) {
         Action::Setting(target) => {
             system::open(target);
             learn(s, target.into());
+        }
+        Action::Nvim(project) => {
+            nvim::open(project.as_deref());
+            if project.is_some() {
+                learn(s, search::key(&Action::Nvim(project)));
+            }
         }
         Action::Copy(text) => sys::copy(&text),
         Action::Wait => {}
@@ -714,16 +729,18 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
     } else if processes {
         panel = panel.child(at_once(rule().key("list-rule"))).child(programs(s));
     } else if count(s) > 0 {
-        let mut list = list(s.picked, ROW);
+        let first = if s.commands.is_empty() { 0 } else { (s.picked + 1).saturating_sub(SEEN) };
+        let mut list = list(s.picked - first, ROW);
         for (i, f) in s.found.iter().enumerate() {
             let icon = match &f.action {
                 Action::Copy(_) | Action::Wait => glyph("="),
                 Action::Web(_) => glyph("?"),
+                Action::Nvim(None) => glyph("❯"),
                 _ => dock::picture(&s.hub, &f.row.icon, &f.row.title, 20.0),
             };
             list = list.child(line_of(s, i, icon, &f.row.title, f.row.sub.clone()));
         }
-        for (i, &c) in s.commands.iter().enumerate() {
+        for (i, &c) in s.commands.iter().enumerate().skip(first).take(SEEN) {
             let (name, what, _) = COMMANDS[c];
             let sub = match timing(&s.query.text).and_then(timer::parse) {
                 Some(time) if time.is_zero() => tr("Para o timer", "Stops the timer").into(),
@@ -828,17 +845,48 @@ mod tests {
     }
 
     #[test]
+    fn the_last_commands_come_with_the_keys() {
+        let mut rt = spot();
+        press(&mut rt, Key::Text("/".into()));
+        roll(&mut rt, "");
+        let last = format!("row-{}", rt.state.commands.len() - 1);
+        assert!(at(&rt, "row-0").is_some() && at(&rt, &last).is_none());
+        press(&mut rt, Key::Up);
+        roll(&mut rt, "");
+        assert_eq!((at(&rt, "picked"), at(&rt, "row-0")), (at(&rt, &last), None));
+        let (r, hints) = (at(&rt, &last).unwrap(), at(&rt, "hints").unwrap());
+        assert!(r[1] + r[3] <= hints[1] && hints[1] + hints[3] <= SIZE.1);
+    }
+
+    #[test]
+    fn projects_are_listed_here() {
+        let mut rt = spot();
+        let project = search::Item { name: "metal".into(), folded: "metal".into(), action: Action::Nvim(Some(r"C:\u\metal".into())), folder: true, exe: String::new() };
+        *rt.state.index.write().unwrap() = Arc::new(search::Index { projects: vec![project], ..Default::default() });
+        rt.update(|s, tx| {
+            s.query = TextEdit::new("/nvim");
+            refresh(s);
+            run(s, tx);
+            assert_eq!((s.query.text.as_str(), count(s)), ("/nvim ", 2));
+            s.query = TextEdit::new("/nvim met");
+            refresh(s);
+        });
+        roll(&mut rt, "");
+        assert!(at(&rt, "row-1").is_some() && rt.state.found[0].row.title == "metal");
+    }
+
+    #[test]
     fn typing_never_waits() {
         let mut rt = spot();
         let before = at(&rt, "panel").unwrap()[3];
         press(&mut rt, Key::Text("/".into()));
         rt.frame(STEP);
-        let rows = |rt: &Runtime<Spot>| (0..COMMANDS.len()).map(|i| at(rt, &format!("row-{i}")).unwrap()).collect::<Vec<_>>();
+        let rows = |rt: &Runtime<Spot>| (0..SEEN).map(|i| at(rt, &format!("row-{i}")).unwrap()).collect::<Vec<_>>();
         let first = rows(&rt);
         assert_eq!(rt.state.query.text, "/");
         assert!(rt.elements().iter().filter(|e| e.key.as_deref().is_some_and(|k| k.starts_with("row-"))).all(|e| e.opacity == 1.0));
         let h: Vec<f32> = roll(&mut rt, "panel").iter().map(|r| r.unwrap()[3]).collect();
-        glides(&h, before, before + 1.0 + 2.0 * PAD + COMMANDS.len() as f32 * ROW);
+        glides(&h, before, before + 1.0 + 2.0 * PAD + SEEN as f32 * ROW);
         // The rows were in their place since the first frame
         assert_eq!(rows(&rt), first);
         println!("panel: {} frames {h:?}", h.len());

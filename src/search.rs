@@ -26,6 +26,8 @@ pub enum Action {
     File(PathBuf),
     /// Something of Windows, as `system` knows it
     Setting(&'static str),
+    /// A folder in Neovim, or Neovim by itself
+    Nvim(Option<PathBuf>),
     Copy(String),
     /// An answer that has not come yet
     Wait,
@@ -50,6 +52,8 @@ pub struct Index {
     pub apps: Vec<Item>,
     pub settings: Vec<Setting>,
     pub files: Vec<Item>,
+    /// The folders with a `.git`, the ones used last first
+    pub projects: Vec<Item>,
 }
 
 /// Lower case and without accents, one character for each one
@@ -147,13 +151,27 @@ fn bold(item: &Item, marks: Vec<(usize, usize)>) -> Vec<(u32, u32)> {
     marks.into_iter().map(|(at, len)| (units(at), units(at + len) - units(at))).collect()
 }
 
-fn key(a: &Action) -> String {
+pub fn key(a: &Action) -> String {
     match a {
         Action::App(id) => id.clone(),
         Action::File(p) => p.to_string_lossy().into_owned(),
         Action::Setting(target) => target.to_string(),
+        // Not the same as opening the folder
+        Action::Nvim(Some(p)) => format!("nvim:{}", p.display()),
         _ => String::new(),
     }
+}
+
+/// The items a name finds, best first, and the letters that match. Without a name, all of them as they come
+pub fn by_name<'a>(items: impl Iterator<Item = &'a Item>, usage: &HashMap<String, u32>, name: &str, max: usize) -> Vec<(&'a Item, Vec<(u32, u32)>)> {
+    let words: Vec<String> = fold(name).split_whitespace().map(String::from).collect();
+    if words.is_empty() {
+        return items.take(max).map(|i| (i, vec![])).collect();
+    }
+    let used = |i: &Item| (*usage.get(&key(&i.action)).unwrap_or(&0) as i32 * 40).min(400);
+    let mut hits: Vec<_> = items.filter_map(|i| score(i, &words, true).map(|(p, marks)| (p + used(i), i, marks))).collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+    hits.into_iter().take(max).map(|(_, i, marks)| (i, bold(i, marks))).collect()
 }
 
 type Hit = (i32, u8, usize, Vec<(usize, usize)>, usize);
@@ -238,7 +256,7 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
     out
 }
 
-fn place(p: &Path, home: &Path) -> String {
+pub fn place(p: &Path, home: &Path) -> String {
     let dir = p.parent().unwrap_or(p);
     match dir.strip_prefix(home) {
         Ok(r) if r.as_os_str().is_empty() => tr("Pasta pessoal", "Home folder").into(),
@@ -289,10 +307,11 @@ pub fn load_apps() -> Result<Vec<Item>> {
     }
 }
 
-/// Names of the files in the user's folder. Only lists folders: nothing is opened or fetched from the cloud
-pub fn load_files(home: &Path) -> Vec<Item> {
+/// Names of the files in the user's folder, and the projects among them. Only lists folders: nothing is opened or
+/// fetched from the cloud
+pub fn load_files(home: &Path) -> (Vec<Item>, Vec<Item>) {
     const SKIP: [&str; 9] = ["appdata", "node_modules", "target", "__pycache__", "venv", "site-packages", "onedrivetemp", "tools", "vendor"];
-    let mut files = vec![];
+    let (mut files, mut projects) = (vec![], vec![]);
     // Nearest first, so that the limit leaves out only what is deep
     let mut todo = VecDeque::from([(home.to_path_buf(), 0)]);
     while let Some((dir, depth)) = todo.pop_front() {
@@ -301,6 +320,10 @@ pub fn load_files(home: &Path) -> Vec<Item> {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(kind) = e.file_type() else { continue };
             let folded = fold(&name);
+            if name == ".git" && depth > 0 {
+                let name = dir.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                projects.push(Item { folded: fold(&name), name, action: Action::Nvim(Some(dir.clone())), folder: true, exe: String::new() });
+            }
             if kind.is_symlink() || name.starts_with(['.', '~', '$']) || folded.starts_with("ntuser.") || folded == "desktop.ini" || folded == "thumbs.db" {
                 continue;
             }
@@ -314,11 +337,11 @@ pub fn load_files(home: &Path) -> Vec<Item> {
             }
             files.push(Item { name, folded, action: Action::File(e.path()), folder: kind.is_dir(), exe: String::new() });
             if files.len() == MAX_FILES {
-                return files;
+                return (files, projects);
             }
         }
     }
-    files
+    (files, projects)
 }
 
 /// Asks Windows for an icon by its key (see `icon_key`)
@@ -453,6 +476,7 @@ mod tests {
             apps: vec![app("Task Manager"), app("Firefox"), app("Display Fusion")],
             settings: system::load(),
             files: (0..20).map(|i| file(&format!(r"C:\u\tela {i}.png"))).collect(),
+            ..Default::default()
         };
         let rows = |q: &str| -> Vec<_> { search(&index, &[], &HashMap::new(), q, Path::new(r"C:\u"), 8).into_iter().map(|f| f.row.title).collect() };
         for (q, first) in [

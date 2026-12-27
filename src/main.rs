@@ -42,6 +42,7 @@ mod menu;
 mod metal;
 mod mixer;
 mod net;
+mod nvim;
 mod open;
 mod panel;
 mod pet;
@@ -464,6 +465,13 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             }),
             #[cfg(debug_assertions)]
             ("copiar", |s| { s.clip.all.pretend(); s.query.focused = true; spot::history(s, true) }),
+            ("nvim", |s| {
+                let project = |name: &str| search::Item { name: name.into(), folded: search::fold(name), action: search::Action::Nvim(Some(home().join(name))), folder: true, exe: String::new() };
+                *s.index.write().unwrap() = Arc::new(search::Index { projects: vec![project("metal"), project("dotfiles"), project("loja")], ..Default::default() });
+                s.query = TextEdit::new("/nvim ");
+                s.query.focused = true;
+                spot::refresh(s)
+            }),
             ("busca", |s| { s.query = TextEdit::new("e"); s.query.focused = true; spot::refresh(s) }),
         ],
         ..AppSpec::without_init("Metal spotlight", spot::SIZE, spot::view)

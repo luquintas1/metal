@@ -39,6 +39,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 
 - `/yt` toca no [mpv](https://mpv.io) com o [yt-dlp](https://github.com/yt-dlp/yt-dlp), se estiverem no `PATH` ou em `%USERPROFILE%\tools`. Sem eles, o vídeo abre no navegador
 - `/stremio` também toca no mpv. Os vídeos por torrent precisam do [Stremio](https://www.stremio.com) instalado: o metal usa o servidor dele, sem abrir a janela
+- `/nvim` precisa do [Neovim](https://neovim.io) e do [Neovide](https://neovide.dev), no `PATH` ou em `%USERPROFILE%\tools`. Sem o Neovide, o comando não aparece
 - `/sp`, do Spotify, usa um tocador à parte que ainda não é publicado. Sem ele, os comandos e a aba do Spotify não aparecem
 
 ## O que tem
@@ -52,6 +53,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
 | `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português (em inglês, com o metal em inglês). `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
+| `/nvim metal` no spotlight | Abre um projeto no Neovim, pelo [Neovide](https://neovide.dev). Os projetos são as pastas com `.git`, e as mexidas por último vêm antes. Também acha as outras pastas pelo nome |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
 | `/processos` no spotlight | Lista os programas abertos, com o processador e a memória de cada um. O que vem depois filtra: `/processos chrome`. `Enter` duas vezes fecha. Veja [Processos](#processos) |

@@ -36,6 +36,7 @@ To remove it: Windows Settings, Apps, Metal. Your settings stay in `%LOCALAPPDAT
 
 - `/yt` plays in [mpv](https://mpv.io) with [yt-dlp](https://github.com/yt-dlp/yt-dlp), if they are in the `PATH` or in `%USERPROFILE%\tools`. Without them, the video opens in the browser
 - `/stremio` also plays in mpv. Torrent videos need [Stremio](https://www.stremio.com) installed: metal uses its server, without opening the window
+- `/nvim` needs [Neovim](https://neovim.io) and [Neovide](https://neovide.dev), in the `PATH` or in `%USERPROFILE%\tools`. Without Neovide, the command doesn't show up
 - `/sp`, for Spotify, uses a separate player that isn't published yet. Without it, the Spotify commands and tab don't appear
 
 ## What there is
@@ -49,6 +50,7 @@ To remove it: Windows Settings, Apps, Metal. Your settings stay in `%LOCALAPPDAT
 | `/yt lofi` in the spotlight | Lists YouTube videos with thumbnails. `Enter` plays in mpv |
 | `/sp tim maia` in the spotlight | Lists Spotify songs. `Enter` plays without opening Spotify, and the island shows the song. Similar ones come after it |
 | `/stremio matrix` in the spotlight | Finds movies and series. `Enter` goes into the season, the episode and the videos of your addons, and plays in mpv with subtitles in English (in Portuguese, if metal is in Portuguese). `Esc` goes back. With nothing after it, shows what you were watching and what is popular. See [Stremio](#stremio) |
+| `/nvim metal` in the spotlight | Opens a project in Neovim, through [Neovide](https://neovide.dev). Projects are the folders with a `.git`, the ones you touched last first. It also finds other folders by name |
 | `/twitter` in the spotlight | Opens X in a window of its own, without tabs, in the default browser. If it is already open, goes to it |
 | `/timer 10` in the spotlight | Counts down on the island. Takes `1h30`, `90s`. With `0`, stops |
 | `/processes` in the spotlight | Lists the open programs, with the processor and memory of each one. What comes after it filters: `/processes chrome`. `Enter` twice closes one. See [Processes](#processes) |
