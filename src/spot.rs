@@ -1,4 +1,4 @@
-//! The spotlight: programs, windows, files, calculations and commands that start with "/".
+//! The spotlight: programs, windows, the settings of Windows, files, calculations and commands that start with "/".
 use crate::frost::{self, Place};
 use crate::hub::{Hub, Snap};
 use crate::live::Live;
@@ -7,9 +7,10 @@ use crate::metal::{Flow, metal, rippled};
 use crate::panel::{self, Kind, Panel};
 use crate::search::{self, Action, Found};
 use crate::sp::{self, Spotify};
+use crate::stremio::{self, After, Go, Stremio};
 use crate::worker::SharedIndex;
 use crate::yt::{self, Youtube};
-use crate::{dock, open, sys, timer};
+use crate::{dock, open, sys, system, timer};
 use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, row, text_input};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,10 +25,11 @@ pub const SIZE: (f32, f32) = (700.0, {
 const ROWS: usize = 8;
 
 /// Name, what it does, whether it asks again before doing it
-const COMMANDS: [(&str, &str, bool); 15] = [
+const COMMANDS: [(&str, &str, bool); 16] = [
     ("/yt", "Busca vídeos no YouTube. Ex.: /yt lofi", false),
     ("/timer", "Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", false),
     ("/sp", "Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", false),
+    ("/stremio", "Filmes e séries dos seus addons. Ex.: /stremio matrix, /stremio addons", false),
     ("/twitter", "Abre o X em uma janela própria", false),
     ("/coelho", "Abre a casinha do coelhinho: comida, banho, sono e o jogo", false),
     ("/config", "Tema, cor, cantos, espaço entre janelas e o que o metal mostra", false),
@@ -47,6 +49,7 @@ pub struct Spot {
     pub index: SharedIndex,
     pub yt: Arc<Youtube>,
     pub sp: Arc<Spotify>,
+    pub stremio: Arc<Stremio>,
     pub live: Arc<Live>,
     pub flow: Flow,
     pub me: Option<AppHandle<Spot>>,
@@ -85,12 +88,13 @@ fn learn(s: &mut Spot, key: String) {
 pub fn setup(s: &mut Spot, waker: Waker) {
     s.yt.listen(waker.clone());
     s.sp.listen(waker.clone());
+    s.stremio.listen(waker.clone());
     s.hub.listen(waker);
 }
 
-/// Whether what is typed looks for videos or songs, that come with pictures
+/// Whether what is typed looks for videos, songs or films, that come with pictures
 fn pictured(typed: &str) -> bool {
-    yt::wanted(typed).is_some() || sp::wanted(typed).is_some()
+    yt::wanted(typed).is_some() || sp::wanted(typed).is_some() || stremio::wanted(typed).is_some()
 }
 
 /// Only to draw the icons, videos and songs that arrive while it is open
@@ -99,7 +103,7 @@ pub fn poll(s: &mut Spot, _: f64, tx: &mut Tx) -> bool {
         s.sp.play(&song);
         tx.close_window();
     }
-    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version();
+    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version() + s.stremio.version();
     let shown = s.me.as_ref().is_some_and(|m| m.is_visible());
     let pictured = pictured(&s.query.text);
     let news = std::mem::replace(&mut s.seen, version) != version && shown && (!s.found.is_empty() || pictured);
@@ -116,10 +120,28 @@ pub fn toggle(s: &mut Spot, tx: &mut Tx) {
     if me.is_visible() || s.closed.elapsed() < Duration::from_millis(200) {
         return tx.close_window();
     }
-    frost::shoot(Place::Middle);
     s.query.clear();
-    s.query.focused = true;
     refresh(s);
+    open(s, tx);
+}
+
+/// As it was before a film that did not open. `restore` puts its page back
+pub fn come_back(s: &mut Spot, tx: &mut Tx, typed: &str, picked: usize, restore: impl FnOnce(&mut Spot)) {
+    // The user is already looking for something else
+    if s.me.as_ref().is_none_or(|m| m.is_visible()) {
+        return;
+    }
+    s.query = TextEdit::new(typed);
+    s.found.clear();
+    s.commands.clear();
+    restore(s);
+    (s.picked, s.sure) = (picked, false);
+    open(s, tx);
+}
+
+fn open(s: &mut Spot, tx: &mut Tx) {
+    frost::shoot(Place::Middle);
+    s.query.focused = true;
     s.flow.stir();
     s.entrance = Some(Entrance::new());
     let place = OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: MIDDLE, align: Align::Center, inset: 0.0 };
@@ -160,6 +182,7 @@ pub fn on_focus(s: &mut Spot, focused: bool, tx: &mut Tx) {
         s.closed = Instant::now();
         s.yt.clear();
         s.sp.clear();
+        s.stremio.clear();
         tx.close_window();
     }
 }
@@ -192,6 +215,10 @@ pub fn refresh(s: &mut Spot) {
         return s.sp.search(wanted);
     }
     s.sp.clear();
+    if let Some(wanted) = stremio::wanted(&s.query.text) {
+        return s.stremio.search(wanted);
+    }
+    s.stremio.clear();
     let query = s.query.text.trim().to_lowercase();
     if query.starts_with('/') {
         let query = if timing(&query).is_some() { "/timer" } else { &query };
@@ -204,7 +231,7 @@ pub fn refresh(s: &mut Spot) {
 }
 
 fn count(s: &Spot) -> usize {
-    if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else { s.found.len().max(s.commands.len()) }
+    if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else { s.found.len().max(s.commands.len()) }
 }
 
 fn set_up_spotify(s: &Spot) {
@@ -239,6 +266,24 @@ fn run(s: &mut Spot, tx: &mut Tx) {
         }
         return;
     }
+    if stremio::wanted(&s.query.text).is_some() {
+        let removes = s.stremio.ready().get(s.picked).is_some_and(|r| matches!(r.go, Go::Remove(_)));
+        if removes && !s.sure {
+            s.sure = true;
+            return;
+        }
+        match s.stremio.go(s.picked, s.me.clone()) {
+            After::Stay => {}
+            After::Fresh => (s.picked, s.sure) = (0, false),
+            After::Close => tx.close_window(),
+            After::Type(text) => {
+                s.query = TextEdit::new(text);
+                s.query.focused = true;
+                refresh(s);
+            }
+        }
+        return animate(tx);
+    }
     if let Some(&i) = s.commands.get(s.picked) {
         let (name, _, ask) = COMMANDS[i];
         if ask && !s.sure {
@@ -246,7 +291,7 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             return;
         }
         let time = timing(&s.query.text).and_then(timer::parse);
-        if name == "/yt" || name == "/sp" || name == "/timer" && time.is_none() {
+        if name == "/yt" || name == "/sp" || name == "/stremio" || name == "/timer" && time.is_none() {
             // Ready for what to look for, or for how long
             s.query = TextEdit::new(format!("{name} "));
             s.query.focused = true;
@@ -287,10 +332,13 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             sys::open(path.clone(), "");
             learn(s, path);
         }
+        Action::Setting(target) => {
+            system::open(target);
+            learn(s, target.into());
+        }
         Action::Copy(text) => sys::copy(&text),
         Action::Web(query) => {
-            let query: String = query.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-            sys::open(format!("https://www.google.com/search?q={query}"), "");
+            sys::open(format!("https://www.google.com/search?q={}", stremio::encode(&query)), "");
         }
     }
 }
@@ -328,7 +376,10 @@ fn on_key(s: &mut Spot, ev: &KeyEvent, tx: &mut Tx) -> bool {
     match ev.key {
         Key::Down | Key::Tab if n > 0 => (s.picked, s.sure) = ((s.picked + 1) % n, false),
         Key::Up if n > 0 => (s.picked, s.sure) = ((s.picked + n - 1) % n, false),
-        Key::Escape => tx.close_window(),
+        Key::Escape => match s.stremio.back() {
+            Some(picked) => (s.picked, s.sure) = (picked, false),
+            None => tx.close_window(),
+        },
         _ => return false,
     }
     animate(tx);
@@ -422,6 +473,20 @@ fn songs(s: &Spot) -> El {
     list(s.picked - first, yt::ROW).opacity(if waiting { 0.4 } else { 1.0 }).children(rows.collect::<Vec<_>>())
 }
 
+/// Films, series, episodes, where to watch them, or the addons
+fn films(s: &Spot) -> El {
+    let (all, stale, why_not) = s.stremio.page();
+    if all.is_empty() {
+        return why(why_not.into());
+    }
+    let first = (s.picked + 1).saturating_sub(yt::SHOWN);
+    let rows = all.iter().enumerate().skip(first).take(yt::SHOWN).map(|(i, r)| {
+        let side = if s.sure && i == s.picked { "enter de novo remove" } else { &r.side };
+        choice(s, i, yt::ROW, &r.title).child(s.stremio.picture(r)).child(words(s, i, &r.title, &r.about)).child(t(side, SMALL, faint()))
+    });
+    list(s.picked - first, yt::ROW).opacity(if stale { 0.4 } else { 1.0 }).children(rows.collect::<Vec<_>>())
+}
+
 fn glyph(s: &'static str) -> El {
     el().size(20.0, 20.0).center().child(t(s, STRONG, accent()))
 }
@@ -429,7 +494,7 @@ fn glyph(s: &'static str) -> El {
 pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
     let field = text_input(&s.query, sized(LARGE.lh(24.0))).key("query").label("Pesquisar").single_line().grow(1.0)
         .color(ink()).caret_color(accent())
-        .placeholder("apps, janelas, arquivos, contas ou /comandos", faint())
+        .placeholder("apps, janelas, configurações, arquivos, contas ou /comandos", faint())
         .on_edit(|s: &mut Spot| &mut s.query)
         .on_input_key(on_key)
         .on_input_change(on_change)
@@ -439,10 +504,13 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
         .on_press(|_: &mut Spot| {})
         .child(row().w_full().h(58.0).px(20.0).gap(14.0).center_y().child(t("❯", LARGE, accent())).child(field));
     let (youtube, spotify) = (yt::wanted(&s.query.text).is_some(), sp::wanted(&s.query.text).is_some());
+    let stremio = stremio::wanted(&s.query.text).is_some();
     if youtube {
         panel = panel.child(at_once(rule().key("list-rule"))).child(videos(s));
     } else if spotify {
         panel = panel.child(at_once(rule().key("list-rule"))).child(songs(s));
+    } else if stremio {
+        panel = panel.child(at_once(rule().key("list-rule"))).child(films(s));
     } else if count(s) > 0 {
         let mut list = list(s.picked, ROW);
         for (i, f) in s.found.iter().enumerate() {
@@ -469,7 +537,7 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
     let hint = |key: &'static str, what: &'static str| row().gap(6.0).child(t(key, SMALL, muted())).child(t(what, SMALL, faint()));
     panel = panel.child(rule().key("hints-rule")).child(
         row().key("hints").w_full().h(30.0).px(20.0).gap(18.0).center_y().fill(crate::look::panel())
-            .child(hint("↑↓", "escolher")).child(hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else { "abrir" })).child(hint("esc", "fechar")).child(hint("/", "comandos")),
+            .child(hint("↑↓", "escolher")).child(hint("enter", if youtube { "assistir" } else if spotify { "tocar" } else { "abrir" })).child(hint("esc", if stremio && s.stremio.is_inside() { "voltar" } else { "fechar" })).child(hint("/", "comandos")),
     );
     // The part below the panel is empty, but it is still this window
     let mut all = el().w_full().padding(2.0);
@@ -488,7 +556,7 @@ mod tests {
 
     fn spot() -> Runtime<Spot> {
         let state = Spot {
-            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
+            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
             picked: 0, sure: false, usage: HashMap::new(), closed: Instant::now(), seen: 0, entrance: None,
         };
         let spec = AppSpec::<Spot> { poll: Some(poll), ..AppSpec::without_init("spot", SIZE, view) };
@@ -609,6 +677,29 @@ mod tests {
         assert_eq!(show(Login::Out, 0), (Some(ROW), false, false));
         assert_eq!(show(Login::In, 3), (Some(yt::ROW), true, false));
         assert_eq!(show(Login::In, 0), (None, false, true));
+    }
+
+    #[test]
+    fn escape_goes_back_before_it_closes() {
+        use crate::stremio::{Picture, Row};
+        let mut rt = spot();
+        let row = |name: &str, go| Row { title: name.into(), about: String::new(), side: String::new(), picture: Picture::Mark("+"), go };
+        rt.update(|s, _| {
+            s.query = TextEdit::new("/stremio x");
+            s.query.focused = true;
+            s.stremio.pretend("x", vec![vec![row("a", Go::Nothing)], vec![row("b", Go::Nothing), row("c", Go::Remove("https://a.b".into()))]]);
+        });
+        roll(&mut rt, "");
+        press(&mut rt, Key::Down);
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "picked"), at(&rt, "row-1"));
+        // The first Enter only asks
+        rt.update(run);
+        assert!(rt.state.sure && rt.state.query.text == "/stremio x");
+        press(&mut rt, Key::Escape);
+        roll(&mut rt, "");
+        assert!(!rt.state.sure && rt.state.picked == 0 && at(&rt, "row-1").is_none());
+        assert_eq!(rt.state.query.text, "/stremio x");
     }
 
     #[test]

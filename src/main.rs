@@ -51,7 +51,9 @@ mod settings;
 mod shortcuts;
 mod sp;
 mod spot;
+mod stremio;
 mod sys;
+mod system;
 mod taskbar;
 mod themes;
 mod timer;
@@ -113,6 +115,7 @@ pub fn folder() -> PathBuf {
 }
 
 pub fn quit() {
+    stremio::stop();
     // The guard gives the taskbar back
     std::process::exit(0);
 }
@@ -404,6 +407,22 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             }),
             #[cfg(debug_assertions)]
             ("conectar", |s| { s.query = TextEdit::new("/sp tim maia"); s.query.focused = true; s.sp.pretend("tim maia", sp::Login::Out, vec![]) }),
+            #[cfg(debug_assertions)]
+            ("stremio", |s| { s.query = TextEdit::new("/stremio game of thrones"); s.query.focused = true; s.stremio.search_now("game of thrones", 0) }),
+            #[cfg(debug_assertions)]
+            ("stremio-inicio", |s| { s.query = TextEdit::new("/stremio "); s.query.focused = true; s.stremio.search_now("", 0) }),
+            #[cfg(debug_assertions)]
+            ("stremio-episodios", |s| { s.query = TextEdit::new("/stremio game of thrones"); s.query.focused = true; s.stremio.search_now("game of thrones", 2) }),
+            #[cfg(debug_assertions)]
+            ("stremio-fontes", |s| { s.query = TextEdit::new("/stremio the matrix"); s.query.focused = true; s.stremio.search_now("the matrix", 1) }),
+            #[cfg(debug_assertions)]
+            ("stremio-addons", |s| { s.query = TextEdit::new("/stremio addons"); s.query.focused = true; s.stremio.search_now("addons", 0) }),
+            ("sistema", |s| {
+                *s.index.write().unwrap() = Arc::new(search::Index { settings: system::load(), ..Default::default() });
+                s.query = TextEdit::new("gerenciador");
+                s.query.focused = true;
+                spot::refresh(s)
+            }),
             ("busca", |s| { s.query = TextEdit::new("e"); s.query.focused = true; spot::refresh(s) }),
         ],
         ..AppSpec::without_init("Metal spotlight", spot::SIZE, spot::view)
@@ -415,7 +434,7 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
         .init({
             let (me, panel) = (me.clone(), panel.clone());
             move || spot::Spot {
-                hub: h, index: i, yt: Default::default(), sp: spotify, live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
+                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
                 sure: false, usage: spot::load_usage(), closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })

@@ -8,7 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube and Spotify are only contacted when you search in them.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -37,15 +37,18 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 ### O que não vem junto
 
 - `/yt` toca no [mpv](https://mpv.io) com o [yt-dlp](https://github.com/yt-dlp/yt-dlp), se estiverem no `PATH` ou em `%USERPROFILE%\tools`. Sem eles, o vídeo abre no navegador
+- `/stremio` também toca no mpv. Os vídeos por torrent precisam do [Stremio](https://www.stremio.com) instalado: o metal usa o servidor dele, sem abrir a janela
 - `/sp`, do Spotify, usa um tocador à parte que ainda não é publicado. Sem ele, os comandos e a aba do Spotify não aparecem
 
 ## O que tem
 
 | Onde | O que faz |
 | --- | --- |
-| `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, arquivos, contas e `/comandos` |
+| `Alt-Espaço` ou o logo | Abre o spotlight: apps, janelas, configurações do Windows, arquivos, contas e `/comandos` |
+| `gerenciador de tarefas` no spotlight | Abre as ferramentas, as páginas das Configurações e o Painel de Controle do Windows. Vale o nome em português ou em inglês, em qualquer idioma do Windows, e também o que se quer mudar: `resolução`, `modo escuro`, `desinstalar`, `regedit` |
 | `/yt lofi` no spotlight | Lista os vídeos do YouTube com miniaturas. `Enter` toca no mpv |
 | `/sp tim maia` no spotlight | Lista as músicas do Spotify. `Enter` toca sem abrir o Spotify, e a ilha mostra a música. Depois dela vêm outras parecidas |
+| `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
 | `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
@@ -104,6 +107,18 @@ em tela cheia, os atalhos continuam valendo.
 
 Wi-Fi e Bluetooth só aparecem em quem tem. Quem diz se há internet é o Windows.
 
+## Stremio
+
+Os vídeos vêm dos addons, como no Stremio. O metal começa com os que só dizem onde assistir (WatchHub) e trazem legendas (OpenSubtitles).
+
+- `/stremio addons` lista os instalados e os que o Stremio divulga. `Enter` instala, e em um instalado remove. `/stremio addons legendas` filtra
+- Para um que não está na lista, cole o link dele: `/stremio https://.../manifest.json`. Links `stremio://` também servem
+- Os que dizem `configurar` abrem a página deles no navegador. No fim, copie o link que ela dá e cole aqui
+- O filme continua de onde parou, no mesmo vídeo. Se um não abre, a lista volta para você escolher outro
+
+Os addons são outros: os da sua conta do Stremio não vêm para cá. Eles ficam em `%LOCALAPPDATA%\Metal\stremio.json`, com as chaves que você tiver
+posto neles. Cada addon é feito por alguém, e o que ele oferece é por conta dele.
+
 ## Coelhinho
 
 Um bichinho para cuidar. Enquanto a casinha está aberta, ele sai da barra e fica nela.
@@ -160,6 +175,7 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
+- O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
 
@@ -204,6 +220,8 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/menu.rs`: o menu do botão direito no dock. `src/pins.rs`: o que foi fixado ou tirado por ele
 - `src/yt.rs`: a busca do YouTube, as miniaturas e o mpv
 - `src/sp.rs`: a busca do Spotify. Quem toca é outro programa, o `sp.exe`
+- `src/system.rs`: a lista das configurações e ferramentas do Windows que o spotlight conhece
+- `src/stremio.rs`: os filmes, os addons e o servidor do Stremio
 - `src/net.rs`: a internet, o Wi-Fi e o Bluetooth. `src/radios.rs`: o que liga e desliga os dois. `src/quick.rs`: o painel rápido
 - `src/mixer.rs`, `src/panel.rs`: o volume dos programas, e o painel do mixer, da energia e da configuração
 - `src/colors.rs`: as contas com cores, e as letras que dão para ler sobre qualquer uma. `src/fonts.rs`: as fontes instaladas
@@ -221,6 +239,7 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window bar-0 --size 1920x32 --snap barra.png
     cargo run -- --window bar-0 --scene notebook --size 1920x32 --snap barra-notebook.png
     cargo run -- --window spot --scene youtube --snap youtube.png
+    cargo run -- --window spot --scene stremio --snap stremio.png
     cargo run -- --window panel --scene mixer --snap mixer.png
     cargo run -- --window panel --scene config --snap config.png
     cargo run -- --window panel --scene janelas --snap config-janelas.png

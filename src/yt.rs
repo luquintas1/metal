@@ -183,7 +183,7 @@ pub fn pictures(folder: &str, files: &[(String, String)], wanted: impl Fn() -> b
         return;
     }
     let mut curl = curl();
-    curl.args(["--fail", "--parallel", "--parallel-max", "8", "--max-time", "15", "-w", "%{filename_effective}\\n"]);
+    curl.args(["--fail", "-g", "-L", "--proto", "=http,https", "--parallel", "--parallel-max", "8", "--max-time", "15", "-w", "%{filename_effective}\\n"]);
     for (name, address) in files {
         curl.arg("-o").arg(dir.join(name)).arg(address);
     }
@@ -247,9 +247,12 @@ fn collect(v: &Value, out: &mut Vec<Video>) {
 }
 
 /// The id goes into addresses and file names, so it has to look like one
+pub fn is_id(id: &str) -> bool {
+    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn add(v: Video, out: &mut Vec<Video>) {
-    let is_id = v.id.len() == 11 && v.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if is_id && !out.iter().any(|o| o.id == v.id) {
+    if is_id(&v.id) && !out.iter().any(|o| o.id == v.id) {
         out.push(v);
     }
 }
@@ -301,7 +304,7 @@ pub fn play(v: &Video) {
     if REFUSED.lock().unwrap().is_some_and(|at| at.elapsed() < REST) {
         return sys::open(address, "");
     }
-    let mut mpv = mpv(&v.title, &address);
+    let mut mpv = mpv(&v.title, &[], &address);
     std::thread::spawn(move || {
         // Until the video ends, or right away if it could not start
         if let Some(refused) = failure(mpv.output()) {
@@ -333,7 +336,8 @@ fn conf() -> PathBuf {
     mine
 }
 
-fn mpv(title: &str, address: &str) -> Command {
+/// `more` are other options of mpv
+pub fn mpv(title: &str, more: &[String], address: &str) -> Command {
     let tools = home().join("tools");
     // mpv asks yt-dlp for the video
     let mut path = tools.join("bin").into_os_string();
@@ -344,13 +348,14 @@ fn mpv(title: &str, address: &str) -> Command {
         .arg("--no-config")
         .arg(format!("--include={}", conf().display()))
         .arg(format!("--force-media-title={title}"))
+        .args(more)
         .args(["--msg-level=all=error", "--", address])
         .stdout(Stdio::piped()).stderr(Stdio::piped());
     c
 }
 
 /// None if it played. Or else whether it was YouTube asking to sign in, that happens with any video
-fn failure(end: std::io::Result<std::process::Output>) -> Option<bool> {
+pub fn failure(end: std::io::Result<std::process::Output>) -> Option<bool> {
     let Ok(out) = end else { return Some(false) };
     let said = [out.stdout, out.stderr].map(|t| String::from_utf8_lossy(&t).into_owned()).concat();
     // 2 is "could not play". Another number is mpv being closed from outside, and that was on purpose
@@ -395,7 +400,7 @@ mod tests {
     #[test]
     #[ignore]
     fn knows_when_mpv_could_not_play() {
-        let mut c = mpv("a", r"C:\not there.mp4");
+        let mut c = mpv("a", &[], r"C:\not there.mp4");
         assert_eq!(failure(c.arg("--force-window=no").output()), Some(false));
         assert_eq!(failure(Command::new(r"C:\not there.exe").output()), Some(false));
         // What it said when YouTube refused

@@ -2,7 +2,7 @@
 use crate::hub::{DockApp, Hub, Snap, Window, Wm};
 use crate::search::{self, Action, Index, Item};
 use crate::pins::{self, Pins};
-use crate::{net, open, sys, taskbar, wm};
+use crate::{net, open, sys, system, taskbar, wm};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -128,9 +128,9 @@ pub fn index() -> SharedIndex {
         sys::init_com();
         // Programs are ready first, files take a few seconds
         let apps = || search::load_apps().unwrap_or_default();
-        *out.write().unwrap() = Arc::new(Index { apps: apps(), files: vec![] });
+        *out.write().unwrap() = Arc::new(Index { apps: apps(), settings: system::load(), files: vec![] });
         loop {
-            let next = Index { files: search::load_files(&crate::home()), apps: apps() };
+            let next = Index { files: search::load_files(&crate::home()), apps: apps(), settings: system::load() };
             *out.write().unwrap() = Arc::new(next);
             std::thread::sleep(Duration::from_secs(600));
         }
