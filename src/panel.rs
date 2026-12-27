@@ -514,7 +514,7 @@ fn font_list(s: &Panel, i: usize, now: &str) -> El {
     el().key("fonts").w_full().h(high).hit()
         .on_wheel(|s: &mut Panel, e: WheelEvent, _: &mut Tx| {
             let last = fonts::all().len().saturating_sub(FONTS);
-            s.first = if e.dy > 0.0 { s.first + 3 } else { s.first.saturating_sub(3) }.min(last);
+            s.first = if e.dy < 0.0 { s.first + 3 } else { s.first.saturating_sub(3) }.min(last);
             true
         })
         .child(col().w_full().pr(6.0).children(list)).child(mark)

@@ -296,7 +296,7 @@ pub fn view(s: &Panel) -> El {
     let mark = el().pin(None, Some(high * first as f32 / n), Some(0.0), None).size(3.0, high * (LINES as f32 / n).min(1.0)).radius(1.5).fill(line());
     let list = el().key("keys").w_full().h(high).hit()
         .on_wheel(move |s: &mut Panel, e: WheelEvent, _: &mut Tx| {
-            s.keys.first = if e.dy > 0.0 { first + 3 } else { first.saturating_sub(3) }.min(last);
+            s.keys.first = if e.dy < 0.0 { first + 3 } else { first.saturating_sub(3) }.min(last);
             true
         })
         .child(col().w_full().pr(2.0).children(list)).child(mark);
