@@ -51,6 +51,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `/stremio matrix` no spotlight | Busca filmes e séries. `Enter` entra na temporada, no episódio e nos vídeos dos seus addons, e toca no mpv com legenda em português. `Esc` volta. Sem nada depois, mostra o que você estava vendo e o que está em alta. Veja [Stremio](#stremio) |
 | `/twitter` no spotlight | Abre o X em uma janela própria, sem abas, pelo navegador padrão. Se já estiver aberta, vai até ela |
 | `/timer 10` no spotlight | Conta o tempo na ilha. Aceita `1h30`, `90s`. Com `0`, para |
+| `Alt-Shift-s` | Foto da tela. Ela congela em todos os monitores: arraste para uma área, clique para a janela embaixo do mouse, ou `Enter` (ou espaço) para o monitor inteiro. Ao soltar já está copiada. Uma lupa mostra o tamanho e a borda exata. `Esc` ou o botão direito cancela. Um clique no aviso que aparece salva na pasta Capturas de Tela, das suas Imagens, e abre. Vale também sem organizar as janelas. Para trocar as teclas: `/config`, **Atalhos** |
 | `/config` no spotlight | **Cores**: a cor de destaque, o tema e uma cor própria para a barra, o dock e a ilha, prontas ou em um controle de matiz e tom. **Letra**: qualquer fonte instalada, e o tamanho. **Janelas**: se o metal organiza as janelas, cantos, espaço entre elas e opacidade das sem foco. **Geral**: o que o metal mostra, se mede a internet, e a versão. **Dock**: posição (embaixo ou à direita), tamanho dos ícones, ampliação, esconder sozinha e lixeira. **Atalhos**: as teclas das janelas. Tudo muda na hora |
 | `/janelas` no spotlight | Liga ou desliga a organização automática das janelas. Veja [Janelas](#janelas) |
 | `/spotify` no spotlight | Abre a aba **Spotify** do `/config`: o Soloist, a chave da API (com o link para gerar) e a sua conta. A chave vai direto para o Soloist, que a guarda em `%LOCALAPPDATA%\metal`: o metal não guarda |
@@ -159,6 +160,7 @@ o metal passa na frente enquanto está aberto.
 
 - O atalho do formato que já está em uso volta os tamanhos ao normal. Para trocar quem está em cada lugar: `Alt-Shift` e as setas, ou o mouse
 - `Alt-g` leva a janela em uso para o maior espaço
+- `Alt-Shift-s` agora é a [foto da tela](#o-que-tem), e levar o workspace ao monitor de baixo passou para `Alt-Shift-x`. Quem já tinha um `keys.txt` recebe isso nele, uma vez só, e apenas se não tinha mudado essa linha. Se `Alt-Shift-s` já era de outra coisa, continua sendo, e a foto fica sem teclas no `/config`
 - Quem já tinha um `keys.txt` precisa copiar para ele as linhas `layout` e `promote` do [novo](src/keys.txt)
 - Maximizada, em tela cheia, minimizada ou flutuando, a janela guarda o lugar dela e volta para ele
 - Com o mouse: solta em cima de outra, as duas trocam de lugar. Em outro monitor, muda para ele. Pela borda, muda o tamanho
@@ -176,6 +178,8 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
+
+As fotos da tela vão só para a área de transferência, e para um arquivo se você clicar em salvar. O histórico do Windows (`Win-V`), se estiver ligado, guarda e pode sincronizar o que se copia.
 
 Os títulos das janelas, as notificações e os arquivos que a busca encontra ficam na memória e não vão para lugar nenhum.
 
@@ -217,6 +221,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/place.rs`: onde ficam a barra e o dock, e o que sobra para as janelas. `src/tile.rs`: os ícones do dock, todos com o mesmo formato
 - `src/island.rs`: a ilha, em uma janela por cima da barra. `src/live.rs`: o que ela conta, com o volume. `src/media.rs`: o que toca, de qualquer programa que fale com o Windows. `src/timer.rs`: o timer
 - `src/toasts.rs`: as notificações, e como o Windows fica quieto: o Assistente de Foco vai para "Somente alarmes" enquanto o metal está aberto. Quem já usa o Assistente de Foco continua sem ver nenhuma
+- `src/shot.rs`: a foto da tela, do atalho ao arquivo. `src/still.rs`: a tela congelada, com a escolha e a lupa. São janelas simples do Windows, sem o Rune, para abrir na hora
 - `src/menu.rs`: o menu do botão direito no dock. `src/pins.rs`: o que foi fixado ou tirado por ele
 - `src/yt.rs`: a busca do YouTube, as miniaturas e o mpv
 - `src/sp.rs`: a busca do Spotify. Quem toca é outro programa, o `sp.exe`
@@ -257,7 +262,15 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window menu --scene janelas --snap menu.png
     cargo run -- --window island-0 --scene aberta --snap ilha.png
     cargo run -- --window toasts --scene cheia --snap notificacoes.png
+    cargo run -- --window toasts --scene foto --snap foto-aviso.png
+    cargo run -- --shot foto.png arrastar
+    cargo run -- --shot foto-clara.png janela Claro
+    cargo run -- --shot foto-dois-monitores.png dois
     cargo run -- --window bunny --snap coelho.png
+
+Para medir a foto da tela neste computador, sem mostrar, guardar ou copiar nada:
+
+    cargo test how_long -- --ignored --nocapture
 
 Para testar as janelas com algumas só dele, sem fechar o metal em uso. Espera 45 segundos sem ninguém no computador, e para se alguém voltar:
 

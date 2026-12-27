@@ -7,7 +7,8 @@
 //!
 //! Debug builds also draw it without opening windows: `metal --window bar-0 --snap bar.png`, and
 //! `metal --tiles out.txt` moves windows of its own around for some seconds, `metal --dock` shows only the dock for some seconds, beside a Metal that is in use, and
-//! `metal --game out.txt` opens a window like the one of a game, and tells whether everything went out of its way
+//! `metal --game out.txt` opens a window like the one of a game, and tells whether everything went out of its way.
+//! `metal --shot out.png` draws the frozen screen of a screenshot over a made-up picture (`shot.rs`)
 #![windows_subsystem = "windows"]
 
 mod bar;
@@ -49,8 +50,10 @@ mod tiler;
 mod search;
 mod settings;
 mod shortcuts;
+mod shot;
 mod sp;
 mod spot;
+mod still;
 mod stremio;
 mod sys;
 mod system;
@@ -211,6 +214,8 @@ fn main() {
         Some("--game") => game::wait(),
         #[cfg(debug_assertions)]
         Some("--a-game") => return game::pretend(&args[2..]),
+        #[cfg(debug_assertions)]
+        Some("--shot") => return shot::draw_to(&args[2..]),
         Some("--restore") => {
             taskbar::show(0);
             toasts::restore();
@@ -278,6 +283,7 @@ fn trial() -> bool {
 
 fn start(hub: &Arc<hub::Hub>, index: &worker::SharedIndex, focus: &Arc<frames::Focus>, displays: &[Display]) {
     pet::keep();
+    keys::renew();
     let (dirty, events) = std::sync::mpsc::channel();
     taskbar::hide();
     taskbar::run(dirty.clone());
@@ -612,6 +618,7 @@ fn notices(hub: &Arc<hub::Hub>, displays: &[Display]) -> Option<rune::AnyWindowS
     let (feed, flow) = (Arc::new(toasts::Feed::default()), metal::Flow::default());
     if std::env::args().len() == 1 {
         toasts::run(feed.clone());
+        shot::run(feed.clone());
     }
     // `metal --toasts`: some of them for a moment, beside a Metal that is in use
     #[cfg(debug_assertions)]
@@ -632,6 +639,8 @@ fn notices(hub: &Arc<hub::Hub>, displays: &[Display]) -> Option<rune::AnyWindowS
         scenes: &[
             #[cfg(debug_assertions)]
             ("cheia", |s| toasts::pretend(&s.feed)),
+            #[cfg(debug_assertions)]
+            ("foto", |s| shot::pretend(&s.feed)),
         ],
         ..AppSpec::without_init("Metal toasts", toasts::SIZE, toasts::view)
     };
