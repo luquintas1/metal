@@ -122,6 +122,9 @@ fn load_icon(key: &str) -> Option<Pixels> {
         // The number before the bar only makes it another key
         return tile::load(key.split_once('|').map_or(key, |k| k.1));
     }
+    if let Some(key) = key.strip_prefix("ring:") {
+        return tile::ring(key);
+    }
     let mut i = search::load_icon(key, 64)?;
     // Rune wants RGBA, not multiplied by alpha
     for p in i.px.chunks_exact_mut(4) {

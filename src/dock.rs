@@ -398,10 +398,10 @@ fn cut(hwnd: isize, parts: Vec<RECT>) {
 fn tile(s: &Dock, name: &str, icon: &str, size: f32) -> El {
     let round = size * TILE * (radius() / 16.0).min(1.0);
     let fill = if themes::now().glass { frost::veil(0.13) } else { raised() };
-    let out = el().w_full().h_full().clip_rounded(round).fill(fill);
+    let out = el().w_full().h_full().clip_rounded(round);
     match s.hub.icon(&format!("tile:{icon}")) {
         Some(pixels) => out.child(el().w_full().h_full().pixels_fit(&pixels, SurfaceFit::Stretch)),
-        None => out.center().child(t(name.chars().next().unwrap_or('?').to_uppercase().to_string(), LARGE, ink())),
+        None => out.fill(fill).center().child(t(name.chars().next().unwrap_or('?').to_uppercase().to_string(), LARGE, ink())),
     }
 }
 
@@ -480,7 +480,7 @@ pub fn view(s: &Dock, cx: &mut Cx<Dock>) -> El {
         let Item::App(a) = item else { continue };
         let middle = start + size / 2.0;
         if a.windows.contains(&s.snap.focused) {
-            focus = Some(put(window, (start, size), (out + PAD + up, size)));
+            focus = Some((put(window, (start, size), (out + PAD + up, size)), a.icon.clone()));
         }
         if !a.windows.is_empty() {
             // One dot for each window
@@ -491,10 +491,15 @@ pub fn view(s: &Dock, cx: &mut Cx<Dock>) -> El {
             all = all.child(fades(at(list.key(format!("marks-{key}")).gap(3.0), r).children(dots)));
         }
     }
-    if let Some(r) = focus {
+    if let Some((r, icon)) = focus {
         // One for all the icons, so it glides between them
         let round = r[2] * TILE * (radius() / 16.0).min(1.0);
-        all = all.child(fades(at(bright(3.0, 120.0).key("focus").radius(round + 3.0), around(r, 3.0))));
+        let corner = TILE * (radius() / 16.0).min(1.0) * 160.0;
+        let ring = match s.hub.icon(&format!("ring:{:06x}|{corner}|{icon}", settings::now().accent)) {
+            Some(pixels) => at(el().key("focus").pixels_fit(&pixels, SurfaceFit::Stretch), around(r, r[2] * crate::tile::EDGE)),
+            None => at(bright(3.0, 120.0).key("focus").radius(round + 3.0), around(r, 3.0)),
+        };
+        all = all.child(fades(ring));
     }
     if let Some(i) = s.mouse.and_then(|m| rest.at(m)) {
         let name = match &items[i] {

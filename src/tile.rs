@@ -12,9 +12,62 @@ const SIGN: f32 = 0.62;
 type Px = [f32; 4]; // Red, green, blue multiplied by alpha, 0 to 1
 
 pub fn load(key: &str) -> Option<Pixels> {
+    Some(Pixels::from_rgba(SIDE as u32, SIDE as u32, draw(key)?))
+}
+
+fn draw(key: &str) -> Option<Vec<u8>> {
     let i = crate::search::load_icon(key, 256)?;
     let px = i.px.chunks_exact(4).map(|p| [p[2], p[1], p[0], p[3]].map(|c| c as f32 / 255.0)).collect();
-    Some(Pixels::from_rgba(SIDE as u32, SIDE as u32, make(&Picture { w: i.w as usize, h: i.h as usize, px })))
+    Some(make(&Picture { w: i.w as usize, h: i.h as usize, px }))
+}
+
+/// Where the outline starts and ends, in pixels away from the icon
+const NEAR: f32 = 5.0;
+const FAR: f32 = 14.0;
+/// The picture of the outline is this much bigger than the tile, on each side
+pub const EDGE: f32 = 16.0 / SIDE as f32;
+
+/// How much of the outline there is at this distance from the icon: 1.0 is all, 0.0 is nothing
+fn strength(distance: f32) -> f32 {
+    if distance > NEAR && distance < FAR { 1.0 } else { 0.0 }
+}
+
+/// The outline of an icon, by "color|corner|icon"
+pub fn ring(key: &str) -> Option<Pixels> {
+    let mut parts = key.splitn(3, '|');
+    let color = u32::from_str_radix(parts.next()?, 16).ok()?;
+    let corner = parts.next()?.parse().ok()?;
+    let side = SIDE as u32 + 32;
+    Some(Pixels::from_rgba(side, side, outline(&draw(parts.next()?)?, color, corner)))
+}
+
+fn outline(tile: &[u8], color: u32, corner: f32) -> Vec<u8> {
+    let (side, edge) = (SIDE as i32, 16);
+    // Whether the icon is here. `dock.rs` cuts the corners of the tile
+    let solid = |x: i32, y: i32| {
+        if x < 0 || y < 0 || x >= side || y >= side { return false }
+        let out = |v: i32| (corner - (v.min(side - 1 - v) as f32 + 0.5)).max(0.0);
+        tile[((y * side + x) * 4 + 3) as usize] > 128 && out(x).hypot(out(y)) <= corner
+    };
+    // Only the edge of the icon can be the closest part of it
+    let shore: Vec<(i32, i32)> = (0..side * side).map(|i| (i % side, i / side))
+        .filter(|&(x, y)| solid(x, y) && !(solid(x - 1, y) && solid(x + 1, y) && solid(x, y - 1) && solid(x, y + 1))).collect();
+    let [_, r, g, b] = color.to_be_bytes();
+    let wide = side + 2 * edge;
+    // From the corner to all that is around the icon, so that its holes get no outline
+    let (mut around, mut next) = (vec![false; (wide * wide) as usize], vec![(0, 0)]);
+    while let Some((x, y)) = next.pop() {
+        let i = (y * wide + x) as usize;
+        if x < 0 || y < 0 || x >= wide || y >= wide || around[i] || solid(x - edge, y - edge) { continue }
+        around[i] = true;
+        next.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+    }
+    (0..wide * wide).flat_map(|i| {
+        let (x, y) = (i % wide - edge, i / wide - edge);
+        let near = || shore.iter().map(|(a, b)| (a - x).pow(2) + (b - y).pow(2)).min().unwrap_or(i32::MAX);
+        let alpha = if around[i as usize] { strength((near() as f32).sqrt()) } else { 0.0 };
+        [r, g, b, (alpha * 255.0) as u8]
+    }).collect()
 }
 
 struct Picture {
@@ -134,6 +187,21 @@ mod tests {
         let k = |v: f32| ((v + 1.0) / 2.0 * (SIDE - 1) as f32) as usize;
         let i = (k(y) * SIDE + k(x)) * 4;
         p[i..i + 4].try_into().unwrap()
+    }
+
+    #[test]
+    fn the_outline_goes_around_and_not_into_holes() {
+        // A ring in the middle of the tile
+        let shape = make(&picture(|x, y| if (20.0..30.0).contains(&x.hypot(y)) { RED } else { [0.0; 4] }));
+        let line = outline(&shape, 0x336699, 0.0);
+        let wide = SIDE + 32;
+        let middle = |x: usize| -> [u8; 4] { line[(wide / 2 * wide + x) * 4..][..4].try_into().unwrap() };
+        let first = (0..wide).find(|x| middle(*x)[3] > 0).unwrap();
+        assert_eq!(middle(first + 2), [0x33, 0x66, 0x99, 255]);
+        // As thick as it was asked, with nothing between it and the other side
+        let filled: Vec<usize> = (0..wide).filter(|x| middle(*x)[3] > 0).collect();
+        assert!((filled.len() as f32 - 2.0 * (FAR - NEAR)).abs() <= 4.0, "{filled:?}");
+        assert_eq!(middle(wide / 2)[3], 0);
     }
 
     #[test]
