@@ -1,0 +1,18 @@
+﻿Metal changes the desktop while it is open:
+
+- The Windows taskbar is hidden. In its place come metal's bar, at the top, and the dock
+- Windows are arranged side by side, with keyboard shortcuts (Alt with other keys). You can turn this off in /config, under Windows
+- Notifications appear in metal. To keep the Windows ones from appearing too, Focus Assist goes to "Alarms only"
+- Alt-Space opens metal's search
+
+Everything goes back to how it was when it closes: type /quit in the search. If it crashes, it goes back too.
+
+What goes out over the network:
+
+- A ping to 1.1.1.1 every 5 seconds, which measures the quality of the internet. You can turn it off in /config, under General
+- A question to GitHub every 3 hours: whether there is a new version. It is downloaded, and installs by itself when metal opens. You can turn it off in /config, under General
+- What you search for with /yt goes to YouTube, only when you use it
+
+Metal doesn't collect data and has no telemetry. The settings stay on this computer, in %LOCALAPPDATA%\Metal.
+
+To remove it: Windows Settings, Apps, Metal.
