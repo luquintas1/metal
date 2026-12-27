@@ -10,6 +10,7 @@ use crate::look::*;
 use crate::media::{Order, Track};
 use crate::metal::{Flow, rippled};
 use crate::timer::{self, Timer};
+use crate::verses::{self, Verses};
 use crate::{dock, frost, panel, sys};
 use rune::{Cx, El, Icon, SurfaceFit, Tx, Waker, WheelEvent, WindowHandle, col, el, icon, row};
 use std::sync::{Arc, OnceLock};
@@ -17,8 +18,8 @@ use std::time::{Duration, Instant};
 
 /// Open, with the part that is over the bar
 pub const OPEN: (f32, f32) = (572.0, BAR + 226.0);
-/// Of the window: the music needs more to the sides than the open one
-pub const WINDOW: (f32, f32) = (SONG, OPEN.1);
+/// Of the window: the music needs more to the sides than the open one, and its lyrics more below
+pub const WINDOW: (f32, f32) = (SONG, OPEN.1 + verses::TALL);
 /// Closed: only the clock, with the music or the timer, and with news
 const CLOCK: f32 = 208.0;
 /// With a timer
@@ -57,6 +58,9 @@ pub struct Island {
     pub month: i32,
     /// Where the slider of the music is while it is dragged
     pub seek: Option<f32>,
+    pub verses: Verses,
+    /// The seconds that were drawn, of the music and of the timer
+    pub seconds: (u64, u64),
 }
 
 impl Island {
@@ -64,14 +68,14 @@ impl Island {
         let snap = hub.snap();
         Island {
             now: live.state(), hub, live, flow, window: Default::default(), scale, screen: (screen as f64 / scale) as f32, snap, seen: (0, 0), inside: false, open: false,
-            due: None, settled: Some(0.0), month: 0, seek: None,
+            due: None, settled: Some(0.0), month: 0, seek: None, verses: Verses::default(), seconds: (0, 0),
         }
     }
 
     fn size(&self) -> (f32, f32) {
         match (self.snap.settings.island, self.open) {
             (false, _) => (0.0, 0.0),
-            (_, true) => OPEN,
+            (_, true) => (OPEN.0, OPEN.1 + self.verses.tall),
             _ => (width(&self.now), BAR),
         }
     }
@@ -94,6 +98,7 @@ pub fn width(s: &State) -> f32 {
 
 pub fn setup(s: &mut Island, waker: Waker) {
     s.live.listen(waker.clone());
+    s.live.lyrics.listen(waker.clone());
     s.hub.listen(waker);
 }
 
@@ -151,6 +156,7 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
         draw |= (&old.date, &old.time, old.settings) != (&s.snap.date, &s.snap.time, s.snap.settings);
     }
     s.seen = seen;
+    let verse = verses::poll(s, clock, tx);
 
     let size = s.size();
     if size != before {
@@ -162,7 +168,7 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
         s.settled = Some(clock + SETTLE);
     } else {
         // Only numbers, that would keep the graphics card awake
-        tx.instant();
+        if verse { verses::glide(tx) } else { tx.instant() }
         if right(s) != side {
             s.settled = Some(clock);
         }
@@ -174,11 +180,14 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
     for due in s.due.into_iter().chain(s.settled) {
         tx.wake_at(due);
     }
-    let count = next_second(s, Instant::now()).filter(|_| s.snap.settings.island);
-    if let Some(wait) = count {
+    let now = Instant::now();
+    if let Some(wait) = next_second(s, now).filter(|_| s.snap.settings.island) {
         tx.wake_after(wait);
+        // It also comes here in each frame of what moves
+        let seconds = (s.playing().map_or(0, |t| t.now(now).as_secs()), s.now.timer.map_or(0, |t| t.left(now).as_secs()));
+        draw |= std::mem::replace(&mut s.seconds, seconds) != seconds;
     }
-    draw || size != before || count.is_some()
+    draw || verse || size != before
 }
 
 fn turn(s: &mut Island, open: bool) {
@@ -329,7 +338,7 @@ fn player(s: &Island, now: Instant) -> El {
         .child(button("play", play.0, play.1, 17.0, true, |s| s.live.order(Order::Toggle)))
         .child(button("next", "Próxima", &NEXT, 15.0, track.can_next, |s| s.live.order(Order::Next)));
     out.justify_between()
-        .child(row().w_full().gap(14.0).center_y().child(art).child(words))
+        .child(row().w_full().gap(14.0).center_y().child(art).child(words).children(verses::button(s)))
         .child(line)
         .child(row().w_full().center_y().child(t_(timer::show_down(at), SMALL, faint()).w(60.0))
             .child(row().w(0.0).grow(1.0).justify_center().child(keys))
@@ -422,8 +431,8 @@ fn timers(s: &Island, now: Instant) -> El {
 fn body(s: &Island, now: Instant) -> El {
     let top = row().w_full().h(162.0).gap(18.0)
         .child(player(s, now)).child(el().w(1.0).h_full().fill(line())).child(calendar(s));
-    col().key("body").absolute(0.0, BAR).size(OPEN.0, OPEN.1 - BAR).pt(12.0).px(18.0)
-        .child(top).child(el().h(5.0)).child(rule()).child(timers(s, now))
+    col().key("body").absolute(0.0, BAR).size(OPEN.0, s.size().1 - BAR).pt(12.0).px(18.0)
+        .child(top).child(el().h(5.0)).child(rule()).child(timers(s, now)).children(verses::view(s))
 }
 
 pub fn view(s: &Island, _: &mut Cx<Island>) -> El {
@@ -455,22 +464,22 @@ pub fn view(s: &Island, _: &mut Cx<Island>) -> El {
 pub fn pretend(s: &mut Island, playing: bool, timer: bool, notice: Option<Notice>) {
     let now = Instant::now();
     s.now.track = playing.then(|| Track {
-        title: "One More Hour".into(), artist: "Tame Impala".into(), app: String::new(), playing: true, position: Duration::from_secs(60), at: now, rate: 1.0,
-        length: Duration::from_secs(433), can_seek: true, can_next: true, can_back: true, art: None,
+        title: "One More Hour".into(), artist: "Tame Impala".into(), album: String::new(), app: String::new(), playing: true, position: Duration::from_secs(60), at: now, rate: 1.0,
+        length: Duration::from_secs(433), can_seek: true, can_next: true, can_back: true, art: None, told: (0, 0),
     });
     s.now.timer = timer.then(|| Timer::new(Duration::from_secs(595), now));
     s.now.notice = notice.map(|n| (n, now + Duration::from_secs(60)));
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::look::film::{STEP, at, glides, roll};
     use rune::{App, AppSpec, Env, Runtime};
 
     const MIDDLE: f32 = WINDOW.0 / 2.0;
 
-    fn island() -> Runtime<Island> {
+    pub fn island() -> Runtime<Island> {
         let hub = Arc::new(Hub::default());
         hub.publish(crate::demo());
         let live = Arc::new(Live::new(hub.clone()));
@@ -481,18 +490,18 @@ mod tests {
         rt
     }
 
-    fn wait(rt: &mut Runtime<Island>, seconds: f64) {
+    pub fn wait(rt: &mut Runtime<Island>, seconds: f64) {
         (0..(seconds / STEP) as usize).for_each(|_| { rt.frame(STEP); });
     }
 
-    fn track(playing: bool) -> Option<Track> {
+    pub fn track(playing: bool) -> Option<Track> {
         Some(Track {
-            title: "A song".into(), artist: "Someone".into(), app: String::new(), playing, position: Duration::from_secs(30), at: Instant::now(), rate: 1.0,
-            length: Duration::from_secs(100), can_seek: true, can_next: true, can_back: false, art: None,
+            title: "A song".into(), artist: "Someone".into(), album: String::new(), app: String::new(), playing, position: Duration::from_secs(30), at: Instant::now(), rate: 1.0,
+            length: Duration::from_secs(100), can_seek: true, can_next: true, can_back: false, art: None, told: (0, 0),
         })
     }
 
-    fn click(rt: &mut Runtime<Island>, key: &str, share: f32) {
+    pub fn click(rt: &mut Runtime<Island>, key: &str, share: f32) {
         let r = at(rt, key).unwrap_or_else(|| panic!("no {key}"));
         let (x, y) = (r[0] + r[2] * share, r[1] + r[3] / 2.0);
         rt.pointer_move(x, y);

@@ -8,7 +8,7 @@ Feito em Rust com o [Rune](https://github.com/anomalyco/rune), o framework do Op
 > **In English:** Metal is an open source desktop shell for Windows 10 and 11, in a single program written in Rust: top bar, dock, search,
 > notifications, quick settings and automatic window tiling. It installs for the current user, without administrator rights, and the Windows
 > taskbar and settings go back to how they were when it closes. No telemetry and no data collection. To show how good the connection is, it
-> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them.
+> pings 1.1.1.1 every 5 seconds, and it asks GitHub when it opens and every 3 hours whether there is a new version, which it installs by itself the next time it opens. Both can be turned off in `/config`. YouTube, Spotify and Stremio are only contacted when you search in them, and LRCLIB only while you have the lyrics of a song open.
 > To remove it: Windows Settings, Apps, Metal. The program and the rest of this page are in Portuguese.
 
 ## Instalar
@@ -57,6 +57,7 @@ Para remover: Configurações do Windows, Aplicativos, Metal. Os seus ajustes fi
 | `metal.` | A logo, em letras de luz com um rastro 3D, e o ponto é um giroscópio como o da hora. Balança com o mouse em cima, e um clique abre o spotlight |
 | O giroscópio, ao lado da hora | Em 3D: o anel de fora acende com os minutos, o de dentro com as horas |
 | Ilha, no relógio | Cresce com a música (capa, tempo e nome), o volume, o timer e o que acabou de mudar. Com o mouse em cima, ou um clique, abre o player, o calendário e o timer. Desliga no `/config` |
+| Letra da música | O balão ao lado do nome da música, na ilha aberta, mostra a letra embaixo do player. A linha de agora fica no meio e anda com a música. A roda do mouse lê adiante, e um pouco depois ela volta. Um clique em uma linha leva a música até ela, se o player deixar. Quando não se sabe o tempo de cada linha, mostra a letra parada, e avisa. Desliga no `/config`, **Geral**, **Letras das músicas** |
 | Notificações | As de todos os programas aparecem embaixo da barra, à direita, no lugar das do Windows. Clique: vai até o programa. `×`: dispensa. Com o mouse em cima, esperam. Os botões delas e as antigas ficam no `Win-A`. Desliga no `/config` |
 | Números | Workspaces |
 | Anéis | Processador, memória e bateria (em quem tem). O anel enche conforme o número. Muda de cor com o processador ou a memória acima de 80%, ou com a bateria acabando. O raio: carregando |
@@ -174,6 +175,7 @@ O metal não coleta dados e não tem telemetria. O que sai do computador:
 
 - Um `ping` para 1.1.1.1 (Cloudflare) a cada 5 segundos, quando há internet, para medir a qualidade. Para desligar: `/config`, **Geral**, **Medir a internet (ping)**
 - Uma pergunta à API do GitHub ao abrir e a cada 3 horas, quando há internet: qual é a última versão. Leva só a versão do seu metal, no `User-Agent`. Se há uma nova, ela é baixada de lá. Para desligar: `/config`, **Geral**, **Atualizar sozinho**
+- Com a letra aberta na ilha, o título, o artista, o álbum e a duração da música vão para o [LRCLIB](https://lrclib.net), que guarda as letras. Só ouvir não manda nada. As letras ficam na memória, e somem quando o metal fecha. Para desligar: `/config`, **Geral**, **Letras das músicas**
 - O que você busca com `/yt` vai para o YouTube, e com `/sp` para o Spotify. Só quando você usa
 - O que você busca e abre com `/stremio` vai para o Stremio e para os addons que você instalou. Em um torrent, os outros que o baixam veem o seu endereço na internet, e você envia partes do vídeo para eles enquanto assiste
 
@@ -216,6 +218,7 @@ Como um pull request vira versão, e como publicar: [CONTRIBUTING.md](CONTRIBUTI
 - `src/bar.rs`, `src/dock.rs`, `src/spot.rs`: o que aparece. `src/gauge.rs`, `src/gauge.wgsl`, `src/meter.wgsl`, `src/dial.wgsl`: os anéis, as barrinhas e o giroscópio da barra. `src/logo.rs`, `src/logo.wgsl`: a logo. `src/studio.wgsl`: o que ela e o giroscópio usam juntos. `src/look.rs`: cores e letras
 - `src/place.rs`: onde ficam a barra e o dock, e o que sobra para as janelas. `src/tile.rs`: os ícones do dock, todos com o mesmo formato
 - `src/island.rs`: a ilha, em uma janela por cima da barra. `src/live.rs`: o que ela conta, com o volume. `src/media.rs`: o que toca, de qualquer programa que fale com o Windows. `src/timer.rs`: o timer
+- `src/lyrics.rs`: a letra da música, do LRCLIB: o que perguntar, qual resposta serve e o tempo de cada linha. `src/verses.rs`: como ela aparece na ilha
 - `src/toasts.rs`: as notificações, e como o Windows fica quieto: o Assistente de Foco vai para "Somente alarmes" enquanto o metal está aberto. Quem já usa o Assistente de Foco continua sem ver nenhuma
 - `src/menu.rs`: o menu do botão direito no dock. `src/pins.rs`: o que foi fixado ou tirado por ele
 - `src/yt.rs`: a busca do YouTube, as miniaturas e o mpv
@@ -256,6 +259,9 @@ Para ver sem abrir janelas, com dados de exemplo:
     cargo run -- --window bar-0 --scene coelho --size 1920x32 --snap barra-coelho.png
     cargo run -- --window menu --scene janelas --snap menu.png
     cargo run -- --window island-0 --scene aberta --snap ilha.png
+    cargo run -- --window island-0 --scene letra --snap letra.png
+    cargo run -- --window island-0 --scene letra-sem-tempo --snap letra-parada.png
+    cargo run -- --window island-0 --scene letra-nenhuma --snap sem-letra.png
     cargo run -- --window toasts --scene cheia --snap notificacoes.png
     cargo run -- --window bunny --snap coelho.png
 

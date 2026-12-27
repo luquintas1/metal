@@ -19,6 +19,7 @@ use windows::core::Result;
 pub struct Track {
     pub title: String,
     pub artist: String,
+    pub album: String, // Often nobody knows
     pub app: String, // The id of the program for Windows, or the name of its file
     pub playing: bool,
     /// Where it was at `at`. Programs only tell it now and then
@@ -30,9 +31,20 @@ pub struct Track {
     pub can_next: bool,
     pub can_back: bool,
     pub art: Option<Image>,
+    /// The position and its time, exactly as the program told them
+    pub told: (i64, i64),
 }
 
 impl Track {
+    /// Some programs say that they stopped or went on without telling where they are, and what they
+    /// told before is old: then it goes on from where it was
+    pub fn after(mut self, old: Option<&Track>) -> Track {
+        if let Some(old) = old.filter(|o| (&o.title, &o.artist, &o.app, o.told) == (&self.title, &self.artist, &self.app, self.told)) {
+            self.position = old.now(self.at);
+        }
+        self
+    }
+
     pub fn now(&self, now: Instant) -> Duration {
         let gone = if self.playing { now.saturating_duration_since(self.at).mul_f64(self.rate.clamp(0.0, 16.0)) } else { Duration::ZERO };
         let at = self.position + gone;
@@ -111,8 +123,8 @@ impl Drop for Player {
     }
 }
 
-/// Title, artist and picture
-type About = (String, String, Option<Image>);
+/// Title, artist, album and picture
+type About = (String, String, String, Option<Image>);
 
 fn watch(live: &Live, send: Sender<Event>, events: Receiver<Event>) -> Result<()> {
     let manager = Manager::RequestAsync()?.get()?;
@@ -158,17 +170,17 @@ fn about_of(session: &Session) -> Result<About> {
         let image = ImageCache::new(Arc::new(|| {})).load(bytes);
         image.wait().is_ok().then_some(image)
     });
-    Ok((p.Title()?.to_string_lossy(), p.Artist()?.to_string_lossy(), art))
+    Ok((p.Title()?.to_string_lossy(), p.Artist()?.to_string_lossy(), p.AlbumTitle().map(|a| a.to_string_lossy()).unwrap_or_default(), art))
 }
 
-fn read(session: &Session, (title, artist, art): &About) -> Result<Track> {
+fn read(session: &Session, (title, artist, album, art): &About) -> Result<Track> {
     let (info, time) = (session.GetPlaybackInfo()?, session.GetTimelineProperties()?);
     let (can, playing) = (info.Controls()?, info.PlaybackStatus()? == Status::Playing);
     let span = |ticks: i64| Duration::from_nanos(ticks.max(0) as u64 * 100);
     let start = time.StartTime()?.Duration;
     let rate = info.PlaybackRate().and_then(|r| r.Value()).unwrap_or(1.0);
     let mut track = Track {
-        title: title.clone(), artist: artist.clone(), art: art.clone(),
+        title: title.clone(), artist: artist.clone(), album: album.clone(), art: art.clone(),
         app: session.SourceAppUserModelId()?.to_string_lossy(),
         playing,
         position: span(time.Position()?.Duration - start),
@@ -178,6 +190,7 @@ fn read(session: &Session, (title, artist, art): &About) -> Result<Track> {
         can_seek: can.IsPlaybackPositionEnabled().unwrap_or(false),
         can_next: can.IsNextEnabled().unwrap_or(false),
         can_back: can.IsPreviousEnabled().unwrap_or(false),
+        told: (time.Position()?.Duration, time.LastUpdatedTime()?.UniversalTime),
     };
     if playing {
         track.position += age(time.LastUpdatedTime()?.UniversalTime).mul_f64(rate.clamp(0.0, 16.0));
@@ -199,8 +212,8 @@ mod tests {
 
     pub fn track(position: u64, length: u64, playing: bool) -> Track {
         Track {
-            title: "A".into(), artist: "B".into(), app: String::new(), playing, position: Duration::from_secs(position), at: Instant::now(),
-            rate: 1.0, length: Duration::from_secs(length), can_seek: true, can_next: true, can_back: true, art: None,
+            title: "A".into(), artist: "B".into(), album: String::new(), app: String::new(), playing, position: Duration::from_secs(position), at: Instant::now(),
+            rate: 1.0, length: Duration::from_secs(length), can_seek: true, can_next: true, can_back: true, art: None, told: (0, 0),
         }
     }
 
@@ -211,6 +224,17 @@ mod tests {
         // Never past the end, unless there is none
         assert_eq!((after(&track(10, 60, true), 500), after(&track(10, 0, true), 500)), (60, 510));
         assert_eq!(track(10, 0, true).share(Instant::now()), 0.0);
+    }
+
+    #[test]
+    fn it_does_not_go_back_to_what_was_told_before() {
+        let old = track(10, 60, true);
+        let later = |t: Track| Track { at: old.at + Duration::from_secs(5), ..t };
+        assert_eq!(later(track(10, 60, false)).after(Some(&old)).position.as_secs(), 15);
+        // It told another place, or it is another song
+        assert_eq!(later(Track { told: (1, 1), ..track(40, 60, true) }).after(Some(&old)).position.as_secs(), 40);
+        assert_eq!(later(Track { title: "C".into(), ..track(0, 60, true) }).after(Some(&old)).position.as_secs(), 0);
+        assert_eq!(later(track(3, 60, true)).after(None).position.as_secs(), 3);
     }
 
     #[test]
