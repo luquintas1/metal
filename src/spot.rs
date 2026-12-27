@@ -5,12 +5,13 @@ use crate::live::Live;
 use crate::look::*;
 use crate::metal::{Flow, metal, rippled};
 use crate::panel::{self, Kind, Panel};
+use crate::rates::Rates;
 use crate::search::{self, Action, Found};
 use crate::sp::{self, Spotify};
 use crate::stremio::{self, After, Go, Stremio};
 use crate::worker::SharedIndex;
 use crate::yt::{self, Youtube};
-use crate::{dock, open, sys, system, tasks, timer};
+use crate::{convert, dock, open, sys, system, tasks, timer};
 use rune::{Align, AppHandle, Cx, DisplayTarget, El, Key, KeyEvent, OverlayPlacement, ScreenEdge, TextEdit, Tx, Waker, col, el, row, text_input};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -52,6 +53,7 @@ pub struct Spot {
     pub sp: Arc<Spotify>,
     pub stremio: Arc<Stremio>,
     pub tasks: tasks::Page,
+    pub rates: Arc<Rates>,
     pub live: Arc<Live>,
     pub flow: Flow,
     pub me: Option<AppHandle<Spot>>,
@@ -92,6 +94,7 @@ pub fn setup(s: &mut Spot, waker: Waker) {
     s.sp.listen(waker.clone());
     s.stremio.listen(waker.clone());
     s.tasks.watch.listen(waker.clone());
+    s.rates.listen(waker.clone());
     s.hub.listen(waker);
 }
 
@@ -100,15 +103,25 @@ fn pictured(typed: &str) -> bool {
     yt::wanted(typed).is_some() || sp::wanted(typed).is_some() || stremio::wanted(typed).is_some()
 }
 
+/// The same search again, for rates that have just come
+fn renew(s: &mut Spot) {
+    let picked = s.picked;
+    refresh(s);
+    s.picked = picked.min(count(s).saturating_sub(1));
+}
+
 /// Only to draw the icons, videos and songs that arrive while it is open
 pub fn poll(s: &mut Spot, _: f64, tx: &mut Tx) -> bool {
     if let Some(song) = s.sp.hurried() {
         s.sp.play(&song);
         tx.close_window();
     }
-    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version() + s.stremio.version();
+    let version = s.hub.icons_ready() + s.yt.version() + s.sp.version() + s.stremio.version() + s.rates.version();
     let shown = s.me.as_ref().is_some_and(|m| m.is_visible());
     let pictured = pictured(&s.query.text);
+    if s.rates.news() && shown && !s.found.is_empty() {
+        renew(s);
+    }
     let news = std::mem::replace(&mut s.seen, version) != version && shown && (!s.found.is_empty() || pictured);
     if news && pictured {
         // The panel grows when they come
@@ -192,6 +205,7 @@ pub fn on_focus(s: &mut Spot, focused: bool, tx: &mut Tx) {
         s.sp.clear();
         s.stremio.clear();
         s.tasks.close();
+        s.rates.rest();
         tx.close_window();
     }
 }
@@ -216,6 +230,7 @@ pub fn refresh(s: &mut Spot) {
     (s.picked, s.sure) = (0, false);
     s.found.clear();
     s.commands.clear();
+    s.rates.rest();
     if let Some(wanted) = yt::wanted(&s.query.text) {
         return s.yt.search(wanted);
     }
@@ -241,6 +256,7 @@ pub fn refresh(s: &mut Spot) {
     let index = s.index.read().unwrap().clone();
     let open = opened(&s.hub.snap(), &index);
     s.found = search::search(&index, &open, &s.usage, &query, &crate::home(), ROWS);
+    convert::answer(&query, &mut s.found, &s.rates, ROWS);
 }
 
 fn count(s: &Spot) -> usize {
@@ -332,6 +348,10 @@ fn run(s: &mut Spot, tx: &mut Tx) {
         return;
     }
     let Some(action) = s.found.get(s.picked).map(|f| f.action.clone()) else { return };
+    if action == Action::Wait {
+        s.rates.retry();
+        return refresh(s);
+    }
     tx.close_window();
     match action {
         Action::Window(id) => {
@@ -353,6 +373,7 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             learn(s, target.into());
         }
         Action::Copy(text) => sys::copy(&text),
+        Action::Wait => {}
         Action::Web(query) => {
             sys::open(format!("https://www.google.com/search?q={}", stremio::encode(&query)), "");
         }
@@ -550,7 +571,7 @@ pub fn view(s: &Spot, cx: &mut Cx<Spot>) -> El {
         let mut list = list(s.picked, ROW);
         for (i, f) in s.found.iter().enumerate() {
             let icon = match &f.action {
-                Action::Copy(_) => glyph("="),
+                Action::Copy(_) | Action::Wait => glyph("="),
                 Action::Web(_) => glyph("?"),
                 _ => dock::picture(&s.hub, &f.row.icon, &f.row.title, 20.0),
             };
@@ -591,7 +612,7 @@ mod tests {
 
     fn spot() -> Runtime<Spot> {
         let state = Spot {
-            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), tasks: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
+            hub: Default::default(), index: Default::default(), yt: Default::default(), sp: Default::default(), stremio: Default::default(), tasks: Default::default(), rates: Default::default(), live: Arc::new(Live::new(Default::default())), flow: Flow::default(), me: None, panel: None, query: TextEdit::new(""), found: vec![], commands: vec![],
             picked: 0, sure: false, usage: HashMap::new(), closed: Instant::now(), seen: 0, entrance: None,
         };
         let spec = AppSpec::<Spot> { poll: Some(poll), ..AppSpec::without_init("spot", SIZE, view) };
@@ -643,6 +664,21 @@ mod tests {
         assert_eq!(go("/timer abc"), ("/timer ".into(), None));
         assert_eq!(go("/timer 1h30").1, Some(5400));
         assert_eq!(go("/timer 0").1, None);
+    }
+
+    #[test]
+    fn the_rates_take_the_place_of_the_wait() {
+        let mut rt = spot();
+        rt.update(|s, _| {
+            s.rates.pretend_none();
+            s.query = TextEdit::new("50 usd em brl");
+            refresh(s);
+            assert_eq!((s.found.len(), &s.found[0].action), (2, &Action::Wait));
+            s.picked = 1;
+            s.rates.pretend(false);
+            renew(s);
+            assert_eq!((s.found.len(), s.picked, &s.found[0].action), (2, 1, &Action::Copy("280,00".into())));
+        });
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod bunny;
 mod calc;
 mod care;
 mod colors;
+mod convert;
 mod corners;
 mod dock;
 mod fonts;
@@ -45,6 +46,7 @@ mod procs;
 mod quality;
 mod quick;
 mod radios;
+mod rates;
 mod tile;
 mod tiler;
 #[allow(unsafe_op_in_unsafe_fn, clippy::all)]
@@ -66,6 +68,7 @@ mod update;
 mod wm;
 mod worker;
 mod yt;
+mod zones;
 
 /// What the search hands over to be drawn
 mod render {
@@ -411,6 +414,10 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("comandos", |s| { s.query = TextEdit::new("/"); s.query.focused = true; spot::refresh(s) }),
             ("conta", |s| { s.query = TextEdit::new("200+10%"); s.query.focused = true; spot::refresh(s) }),
             #[cfg(debug_assertions)]
+            ("conversao", |s| { s.rates.pretend(false); s.query = TextEdit::new("50 usd em brl"); s.query.focused = true; spot::refresh(s) }),
+            #[cfg(debug_assertions)]
+            ("conversao-dados", |s| { s.query = TextEdit::new("1,5 gb em mb"); s.query.focused = true; spot::refresh(s) }),
+            #[cfg(debug_assertions)]
             ("youtube", |s| { s.query = TextEdit::new("/yt lofi"); s.query.focused = true; s.yt.search_now("lofi"); spot::refresh(s) }),
             #[cfg(debug_assertions)]
             ("spotify", |s| {
@@ -450,7 +457,7 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
         .init({
             let (me, panel) = (me.clone(), panel.clone());
             move || spot::Spot {
-                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), tasks: Default::default(), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
+                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), tasks: Default::default(), rates: Arc::new(rates::Rates::kept_in(local().join("rates.json"))), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
                 sure: false, usage: spot::load_usage(), closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })
