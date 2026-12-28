@@ -1,5 +1,6 @@
 //! The small panel that opens under the bar: the mixer, or the ways to leave the computer. The
 //! settings open in it too, in the middle of the screen.
+use crate::lang::{self, Tr, tr};
 use crate::frost::{self, Place};
 use crate::hub::Hub;
 use crate::look::*;
@@ -8,7 +9,8 @@ use crate::mixer::{ALL, Line, Mixer};
 use crate::settings::{self, Settings};
 use crate::sp::{self, Login, Setup, Spotify};
 use crate::themes::THEMES;
-use crate::{care, colors, dock, fonts, keys, quick, shortcuts, sys};
+use crate::update::{self, State};
+use crate::{care, colors, dock, fonts, keys, privacy, quick, shortcuts, sys, tasks};
 use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, SecretInput, Tx, Waker, WheelEvent, col, el, icon, row, secret_input};
 use std::cell::Cell;
 use std::sync::Arc;
@@ -27,6 +29,10 @@ pub enum Kind {
     Quick,
     /// The home of the bunny
     Pet,
+    /// Who uses the microphone and the camera
+    Privacy,
+    /// What each open program uses
+    Programs(tasks::By),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -40,13 +46,13 @@ enum Way {
 }
 
 /// What each one is, and whether it closes programs: those ask again
-static WAYS: [(Way, &rune::Icon, &str, bool); 6] = [
-    (Way::Lock, &LOCK, "Bloquear", false),
-    (Way::Sleep, &MOON, "Suspender", false),
-    (Way::Hibernate, &SNOW, "Hibernar", false),
-    (Way::LogOff, &LEAVE, "Sair da conta", true),
-    (Way::Restart, &AGAIN, "Reiniciar", true),
-    (Way::TurnOff, &POWER, "Desligar", true),
+static WAYS: [(Way, &rune::Icon, Tr, bool); 6] = [
+    (Way::Lock, &LOCK, Tr("Bloquear", "Lock"), false),
+    (Way::Sleep, &MOON, Tr("Suspender", "Sleep"), false),
+    (Way::Hibernate, &SNOW, Tr("Hibernar", "Hibernate"), false),
+    (Way::LogOff, &LEAVE, Tr("Sair da conta", "Sign out"), true),
+    (Way::Restart, &AGAIN, Tr("Reiniciar", "Restart"), true),
+    (Way::TurnOff, &POWER, Tr("Desligar", "Shut down"), true),
 ];
 
 /// The rows of the settings
@@ -57,10 +63,12 @@ enum Set {
     Bar,
     Font,
     /// Name, unit, limits, step of the keys, and the number it changes
-    Number(&'static str, &'static str, (u32, u32), u32, fn(&mut Settings) -> &mut u32),
-    Switch(&'static str, fn(&mut Settings) -> &mut bool),
+    Number(Tr, &'static str, (u32, u32), u32, fn(&mut Settings) -> &mut u32),
+    Switch(Tr, fn(&mut Settings) -> &mut bool),
     /// Name, what there is to choose from, and the one it changes
-    Choice(&'static str, &'static [&'static str], fn(&mut Settings) -> &mut usize),
+    Choice(Tr, &'static [Tr], fn(&mut Settings) -> &mut usize),
+    /// Which version this is, and the way to the next one
+    Update,
     /// The shortcuts, which are in a file of their own
     Keys,
     /// What it needs to play: this one is not in the files of the settings
@@ -68,41 +76,53 @@ enum Set {
 }
 
 /// These change every program, through `appearance.ps1`. The others are only of Metal
-const SHARED: [usize; 4] = [0, GENERAL, GENERAL + 1, GENERAL + 2];
+const SHARED: [usize; 4] = [0, WINDOWS + 1, WINDOWS + 2, WINDOWS + 3];
 /// The first row of each page. The arrows go from one page to the other by themselves
 pub const FONT: usize = 3;
-pub const GENERAL: usize = 5;
-pub const DOCK: usize = 14;
-pub const KEYS: usize = 19;
-pub const SPOTIFY: usize = 20;
-const PAGES: [(&str, usize); 6] = [("Cores", 0), ("Letra", FONT), ("Geral", GENERAL), ("Dock", DOCK), ("Atalhos", KEYS), ("Spotify", SPOTIFY)];
+pub const WINDOWS: usize = 5;
+pub const GENERAL: usize = 9;
+pub const UPDATE: usize = 20;
+pub const DOCK: usize = 21;
+pub const KEYS: usize = 26;
+pub const SPOTIFY: usize = 27;
+const PAGES: [(Tr, usize); 7] = [
+    (Tr("Cores", "Colors"), 0), (Tr("Letra", "Text"), FONT), (Tr("Janelas", "Windows"), WINDOWS), (Tr("Geral", "General"), GENERAL),
+    (Tr::same("Dock"), DOCK), (Tr("Atalhos", "Keys"), KEYS), (Tr::same("Spotify"), SPOTIFY),
+];
 /// The last page is only for who has the player
-fn pages() -> &'static [(&'static str, usize)] {
+fn pages() -> &'static [(Tr, usize)] {
     &PAGES[..PAGES.len() - !sp::there() as usize]
 }
 fn sets() -> usize {
     if sp::there() { SETS.len() } else { SPOTIFY }
 }
-static SETS: [Set; 21] = [
+static SETS: [Set; 28] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
     Set::Font,
-    Set::Number("Tamanho da letra", "%", settings::TEXT, 5, |s| &mut s.text),
-    Set::Number("Cantos", "px", settings::RADIUS, 1, |s| &mut s.radius),
-    Set::Number("Espaço entre janelas", "px", settings::GAP, 1, |s| &mut s.gap),
-    Set::Number("Opacidade sem foco", "%", settings::DIM, 5, |s| &mut s.dim),
-    Set::Switch("Coelhinho", |s| &mut s.bunny),
-    Set::Switch("Metal em movimento", |s| &mut s.flow),
-    Set::Switch("Números do computador", |s| &mut s.numbers),
-    Set::Switch("Ilha", |s| &mut s.island),
-    Set::Switch("Notificações", |s| &mut s.toasts),
-    Set::Switch("Medir a internet (ping)", |s| &mut s.ping),
-    Set::Choice("Posição", &settings::SIDES, |s| &mut s.dock.side),
-    Set::Number("Tamanho dos ícones", "px", settings::SIZE, 2, |s| &mut s.dock.size),
-    Set::Number("Ampliação sob o mouse", "%", settings::ZOOM, 10, |s| &mut s.dock.zoom),
-    Set::Switch("Esconder sozinha", |s| &mut s.dock.hide),
-    Set::Switch("Lixeira", |s| &mut s.dock.trash),
+    Set::Number(Tr("Tamanho da letra", "Text size"), "%", settings::TEXT, 5, |s| &mut s.text),
+    Set::Switch(Tr("Organizar as janelas", "Arrange the windows"), |s| &mut s.tiles),
+    Set::Number(Tr("Cantos", "Corners"), "px", settings::RADIUS, 1, |s| &mut s.radius),
+    Set::Number(Tr("Espaço entre janelas", "Space between windows"), "px", settings::GAP, 1, |s| &mut s.gap),
+    Set::Number(Tr("Opacidade sem foco", "Opacity without focus"), "%", settings::DIM, 5, |s| &mut s.dim),
+    Set::Choice(Tr::same("Idioma / Language"), &lang::LANGUAGES, |s| &mut s.language),
+    Set::Switch(Tr("Coelhinho", "Bunny"), |s| &mut s.bunny),
+    Set::Switch(Tr("Metal em movimento", "Moving metal"), |s| &mut s.flow),
+    Set::Switch(Tr("Números do computador", "Computer stats"), |s| &mut s.numbers),
+    Set::Switch(Tr("Ilha", "Island"), |s| &mut s.island),
+    Set::Switch(Tr("Letras das músicas", "Song lyrics"), |s| &mut s.lyrics),
+    Set::Switch(Tr("Notificações", "Notifications"), |s| &mut s.toasts),
+    Set::Switch(Tr("Microfone e câmera em uso", "Microphone and camera in use"), |s| &mut s.privacy),
+    Set::Switch(Tr("Medir a internet (ping)", "Measure the internet (ping)"), |s| &mut s.ping),
+    Set::Switch(Tr("Histórico do que é copiado", "History of what is copied"), |s| &mut s.copies),
+    Set::Switch(Tr("Atualizar sozinho", "Update by itself"), |s| &mut s.updates),
+    Set::Update,
+    Set::Choice(Tr("Posição", "Position"), &settings::SIDES, |s| &mut s.dock.side),
+    Set::Number(Tr("Tamanho dos ícones", "Icon size"), "px", settings::SIZE, 2, |s| &mut s.dock.size),
+    Set::Number(Tr("Ampliação sob o mouse", "Zoom under the mouse"), "%", settings::ZOOM, 10, |s| &mut s.dock.zoom),
+    Set::Switch(Tr("Esconder sozinha", "Hide by itself"), |s| &mut s.dock.hide),
+    Set::Switch(Tr("Lixeira", "Recycle Bin"), |s| &mut s.dock.trash),
     Set::Keys,
     Set::Spotify,
 ];
@@ -115,6 +135,7 @@ pub struct Panel {
     pub key: SecretInput,
     pub keys: shortcuts::Page,
     pub care: care::Care,
+    pub tasks: tasks::Page,
     /// The address of this computer, in the quick panel
     pub copied: bool,
     pub flow: Flow,
@@ -133,16 +154,19 @@ pub struct Panel {
 pub fn setup(s: &mut Panel, waker: Waker) {
     s.mixer.listen(waker.clone());
     s.sp.listen(waker.clone());
+    s.tasks.watch.listen(waker.clone());
+    update::listen(waker.clone());
     s.hub.listen(waker);
 }
 
 pub fn poll(s: &mut Panel, clock: f64, tx: &mut Tx) -> bool {
-    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + if matches!(s.kind, Kind::Quick | Kind::Pet) { s.hub.version() } else { 0 };
+    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet | Kind::Privacy | Kind::Programs(_)) { s.hub.version() } else { 0 };
     // Without a screen it is as if it was always open
     let shown = s.me.as_ref().map_or(cfg!(test), |m| m.is_visible());
     let moved = care::poll(s, shown, clock, tx);
     let news = std::mem::replace(&mut s.seen, version) != version && shown && s.kind != Kind::Power;
-    moved || news
+    let counted = matches!(s.kind, Kind::Programs(_)) && s.tasks.follow() && shown;
+    moved || news || counted
 }
 
 pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
@@ -160,12 +184,14 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
         crate::net::tell(crate::net::Order::Look);
     }
     s.keys.close();
+    s.tasks.close();
     show_font(s);
     if kind == Kind::Pet { care::open(s, tx.clock()) } else { care::close(s) }
     match kind {
         Kind::Mixer | Kind::Quick => s.mixer.open(),
         Kind::Power => s.can_hibernate = sys::can_hibernate(),
-        Kind::Settings | Kind::Pet => {}
+        Kind::Settings | Kind::Pet | Kind::Privacy => {}
+        Kind::Programs(by) => s.tasks.open(&s.hub, by),
     }
     if kind != Kind::Settings {
         frost::shoot(Place::Corner); // The settings come after the spotlight, which already did
@@ -182,18 +208,25 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
     me.open();
 }
 
+/// From the bar, to where it tells why the new version is not here
+pub fn show_update(s: &mut Panel, tx: &mut Tx) {
+    toggle(s, tx, Kind::Settings);
+    s.picked = UPDATE;
+}
+
 pub fn on_focus(s: &mut Panel, focused: bool, tx: &mut Tx) {
     if !focused {
         s.closed = Instant::now();
         s.key.clear_and_hide();
         s.keys.close();
         s.mixer.close();
+        s.tasks.close();
         care::close(s);
         tx.close_window();
     }
 }
 
-fn ways(s: &Panel) -> impl Iterator<Item = &'static (Way, &'static rune::Icon, &'static str, bool)> {
+fn ways(s: &Panel) -> impl Iterator<Item = &'static (Way, &'static rune::Icon, Tr, bool)> {
     let hibernate = s.can_hibernate;
     WAYS.iter().filter(move |w| w.0 != Way::Hibernate || hibernate)
 }
@@ -261,7 +294,8 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => return false,
         },
-        Kind::Pet => return false,
+        Kind::Pet | Kind::Privacy => return false,
+        Kind::Programs(_) => return tasks::on_key(s, ev, tx),
         Kind::Settings => {
             let n = sets();
             s.keys.close();
@@ -273,6 +307,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     show_font(s);
                 }
                 Key::Enter if matches!(SETS[s.picked], Set::Switch(..)) => step(SETS[s.picked], 0),
+                Key::Enter if matches!(SETS[s.picked], Set::Update) => update::press(),
                 _ => return false,
             }
         }
@@ -281,7 +316,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 /// A color that is not one of these goes to the first
-fn next(all: &[(&str, u32)], now: u32, by: i32) -> u32 {
+fn next(all: &[(Tr, u32)], now: u32, by: i32) -> u32 {
     let at = all.iter().position(|c| c.1 == now).map_or(0, |i| (i as i32 + by).rem_euclid(all.len() as i32));
     all[at as usize].1
 }
@@ -321,7 +356,7 @@ fn step(set: Set, by: i32) {
             let v = of(s);
             *v = if by == 0 { !*v } else { by > 0 };
         }
-        Set::Keys | Set::Spotify => {}
+        Set::Update | Set::Keys | Set::Spotify => {}
     });
 }
 
@@ -351,8 +386,8 @@ pub fn volume(s: &Panel, i: usize, l: &Line) -> El {
         (_, true) => el().size(20.0, 20.0).center().child(t("♪", STRONG, accent())),
         _ => dock::picture(&s.hub, &l.icon, &l.name, 20.0),
     };
-    let value = if l.muted { "mudo".into() } else { format!("{:.0}%", l.volume * 100.0) };
-    let mute = el().key(format!("mute-{}", l.key)).role("button").label(format!("Mudo: {}", l.name)).size(32.0, 32.0).radius(radius() * 0.5).center()
+    let value = if l.muted { tr("mudo", "muted").into() } else { format!("{:.0}%", l.volume * 100.0) };
+    let mute = el().key(format!("mute-{}", l.key)).role("button").label(tr!("Mudo: {}", "Mute: {}", l.name)).size(32.0, 32.0).radius(radius() * 0.5).center()
         .hover_fill(raised()).press_scale(0.94)
         .on_press(move |s: &mut Panel| s.mixer.toggle_mute(&key))
         .child(icon.opacity(if l.muted { 0.35 } else { 1.0 }));
@@ -367,7 +402,7 @@ fn mixer(s: &Panel) -> El {
     let lines = s.mixer.lines();
     let mut out = at_once(col().key("mixer")).w_full().padding(8.0);
     if lines.is_empty() {
-        return out.child(row().h(50.0).px(8.0).center_y().child(t("procurando o som...", BODY, faint())));
+        return out.child(row().h(50.0).px(8.0).center_y().child(t(tr("procurando o som...", "looking for the sound..."), BODY, faint())));
     }
     for (i, l) in lines.iter().take(MOST + 1).enumerate() {
         out = out.child(volume(s, i, l));
@@ -380,6 +415,7 @@ fn mixer(s: &Panel) -> El {
 
 fn power(s: &Panel) -> El {
     let rows = ways(s).enumerate().map(|(i, &(_, sign, name, asks))| {
+        let name = name.now();
         let on = i == s.picked;
         let sure = on && s.sure;
         let mut out = at_once(row().key(format!("way-{i}"))).role("button").label(name).w_full().h(42.0).px(14.0).gap(12.0).center_y().radius(radius() * 0.6)
@@ -387,7 +423,7 @@ fn power(s: &Panel) -> El {
             .child(el().w(20.0).center().child(icon(sign, 16.0).color(if asks { accent() } else { muted() })))
             .child(t(name, STRONG, if on { ink() } else { muted() }).grow(1.0));
         if sure {
-            out = out.child(t("de novo confirma", SMALL, accent()));
+            out = out.child(t(tr("de novo confirma", "again to confirm"), SMALL, accent()));
         }
         if on { out.fill(raised()).child(metal(0.0).absolute(0.0, 11.0).size(3.0, 20.0).radius(1.5)) } else { out.hover_fill(hover()) }
     });
@@ -395,8 +431,8 @@ fn power(s: &Panel) -> El {
 }
 
 /// Colors to choose from, in rows of 8. `of` is what they change
-fn swatches(i: usize, what: &'static str, all: &'static [(&'static str, u32)], now: u32, of: fn(&mut Settings) -> &mut u32) -> El {
-    let one = move |&(name, color): &(&'static str, u32)| {
+fn swatches(i: usize, what: &'static str, all: &'static [(Tr, u32)], now: u32, of: fn(&mut Settings) -> &mut u32) -> El {
+    let one = move |&(name, color): &(Tr, u32)| {
         let on = color == now;
         let dot = el().size(16.0, 16.0).radius(8.0).border(1.0, line());
         let dot = if color == settings::OF_THEME {
@@ -405,14 +441,14 @@ fn swatches(i: usize, what: &'static str, all: &'static [(&'static str, u32)], n
         } else {
             dot.fill(Color::srgb(color))
         };
-        el().key(format!("{what}-{name}")).role("button").label(name).size(30.0, 26.0).center()
+        el().key(format!("{what}-{}", name.0)).role("button").label(name.now()).size(30.0, 26.0).center()
             .on_press(move |s: &mut Panel| {
                 s.picked = i;
                 settings::change(|s| *of(s) = color);
             })
             .child(el().size(24.0, 24.0).radius(12.0).center().border(1.5, if on { ink() } else { flat() }).press_scale(0.9).child(dot))
     };
-    let line = |some: &'static [(&'static str, u32)]| row().w_full().h(26.0).justify_between().children(some.iter().map(one).collect::<Vec<_>>());
+    let line = |some: &'static [(Tr, u32)]| row().w_full().h(26.0).justify_between().children(some.iter().map(one).collect::<Vec<_>>());
     col().w_full().children(all.chunks(8).map(line).collect::<Vec<_>>())
 }
 
@@ -451,7 +487,7 @@ const TONE: (f32, f32) = (0.06, 0.94);
 
 fn hue(i: usize, now: u32) -> El {
     let share = settings::COLORS.iter().all(|c| c.1 != now).then(|| hsl_of(now)[0]);
-    rainbow("matiz", "Matiz", share, |h| colors::hsl([h, ACCENT[0], ACCENT[1]]), move |s, h| {
+    rainbow("matiz", tr("Matiz", "Hue"), share, |h| colors::hsl([h, ACCENT[0], ACCENT[1]]), move |s, h| {
         s.picked = i;
         settings::change(|s| s.accent = mixed([h.min(0.999), ACCENT[0], ACCENT[1]]));
     })
@@ -470,8 +506,8 @@ fn bar_mixer(i: usize, now: u32) -> El {
     let light = l.clamp(TONE.0, TONE.1);
     let tone = |t: f32| TONE.0 + t * (TONE.1 - TONE.0);
     col().w_full()
-        .child(rainbow("barra-matiz", "Matiz da barra", own.then_some(h), move |h| colors::hsl([h, 0.75, 0.6]), move |p, h| change(p, [h.min(0.999), s, light])))
-        .child(rainbow("barra-tom", "Tom da barra", own.then(|| (light - TONE.0) / (TONE.1 - TONE.0)), move |t| colors::hsl([h, s, tone(t)]), move |p, t| change(p, [h, s, tone(t)])))
+        .child(rainbow("barra-matiz", tr("Matiz da barra", "Hue of the bar"), own.then_some(h), move |h| colors::hsl([h, 0.75, 0.6]), move |p, h| change(p, [h.min(0.999), s, light])))
+        .child(rainbow("barra-tom", tr("Tom da barra", "Shade of the bar"), own.then(|| (light - TONE.0) / (TONE.1 - TONE.0)), move |t| colors::hsl([h, s, tone(t)]), move |p, t| change(p, [h, s, tone(t)])))
 }
 
 /// Each one written with itself. Only the ones on the list are asked from Windows
@@ -488,7 +524,7 @@ fn font_list(s: &Panel, i: usize, now: &str) -> El {
                 settings::change(|s| s.font = f.name);
             })
             .child(name.min_w(0.0).grow(1.0).truncate());
-        let out = if f.mono { out.child(t("fixa", SMALL, faint())) } else { out };
+        let out = if f.mono { out.child(t(tr("fixa", "mono"), SMALL, faint())) } else { out };
         if on { out.fill(raised()) } else { out.hover_fill(hover()) }
     };
     let list = all.iter().skip(s.first).take(FONTS).map(one).collect::<Vec<_>>();
@@ -498,7 +534,7 @@ fn font_list(s: &Panel, i: usize, now: &str) -> El {
     el().key("fonts").w_full().h(high).hit()
         .on_wheel(|s: &mut Panel, e: WheelEvent, _: &mut Tx| {
             let last = fonts::all().len().saturating_sub(FONTS);
-            s.first = if e.dy > 0.0 { s.first + 3 } else { s.first.saturating_sub(3) }.min(last);
+            s.first = if e.dy < 0.0 { s.first + 3 } else { s.first.saturating_sub(3) }.min(last);
             true
         })
         .child(col().w_full().pr(6.0).children(list)).child(mark)
@@ -514,7 +550,7 @@ fn themes(i: usize, now: usize) -> El {
             // Light through it, from the top
             piece = piece.child(el().pin(Some(1.0), Some(1.0), Some(1.0), None).h(8.0).radius(4.0).fill(Color::WHITE.alpha(0.16)));
         }
-        el().key(format!("theme-{}", theme.name)).role("button").label(theme.name).size(34.0, 26.0).center()
+        el().key(format!("theme-{}", theme.name.0)).role("button").label(theme.name.now()).size(34.0, 26.0).center()
             .on_press(move |s: &mut Panel| {
                 s.picked = i;
                 settings::change(|s| s.theme = n);
@@ -553,69 +589,107 @@ fn spotify(s: &Panel) -> El {
     let part = |key: &'static str| at_once(col().key(key)).w_full().px(12.0).py(6.0).gap(8.0);
     let say = |text: String, color: Color| t(text, SMALL, color).w_full().max_lines(3);
 
-    let mut first = part("sp-player").child(step("1. Soloist, o tocador", if expired { "venceu" } else if player { "instalado" } else { "falta" }, player && !expired));
+    let mut first = part("sp-player").child(step(tr("1. Soloist, o tocador", "1. Soloist, the player"), if expired { tr("venceu", "expired") } else if player { tr("instalado", "installed") } else { tr("falta", "missing") }, player && !expired));
     if !player || expired {
-        first = first.child(say("Baixe, e ponha o soloist.exe na pasta dele".into(), muted()))
-            .child(row().gap(8.0).child(button("sp-download", "Baixar ↗", true, web(sp::DOWNLOAD))).child(button("sp-folder", "Abrir a pasta", false, |_, _| {
+        first = first.child(say(tr("Baixe, e ponha o soloist.exe na pasta dele", "Download it, and put soloist.exe in its folder").into(), muted()))
+            .child(row().gap(8.0).child(button("sp-download", tr("Baixar ↗", "Download ↗"), true, web(sp::DOWNLOAD))).child(button("sp-folder", tr("Abrir a pasta", "Open the folder"), false, |_, _| {
                 let _ = std::fs::create_dir_all(sp::folder());
                 sys::open(sp::folder().to_string_lossy(), "");
             })));
     }
 
     let how = s.sp.setup();
-    let field = secret_input(&s.key, sized(BODY)).key("sp-key").label("Chave da API do Soloist").w_full().color(ink()).caret_color(accent())
-        .placeholder(if key { "cole outra para trocar" } else { "cole a chave aqui" }, faint())
+    let field = secret_input(&s.key, sized(BODY)).key("sp-key").label(tr("Chave da API do Soloist", "Soloist API key")).w_full().color(ink()).caret_color(accent())
+        .placeholder(if key { tr("cole outra para trocar", "paste another to replace it") } else { tr("cole a chave aqui", "paste the key here") }, faint())
         .on_secret_edit(|s: &mut Panel| &mut s.key).on_submit(save_key);
     let typed = !s.key.is_empty();
-    let second = part("sp-api").child(step("2. Chave da API", if key { "salva" } else { "falta" }, key))
+    let second = part("sp-api").child(step(tr("2. Chave da API", "2. API key"), if key { tr("salva", "saved") } else { tr("falta", "missing") }, key))
         .child(row().w_full().h(32.0).px(10.0).center_y().radius(radius() * 0.5).border(1.0, line()).fill(raised()).child(field))
-        .child(row().gap(8.0).child(button("sp-page", "Gerar chave ↗", !key && !typed, web(sp::KEY_PAGE))).child(button("sp-save", "Salvar", typed, save_key)))
+        .child(row().gap(8.0).child(button("sp-page", tr("Gerar chave ↗", "Get a key ↗"), !key && !typed, web(sp::KEY_PAGE))).child(button("sp-save", tr("Salvar", "Save"), typed, save_key)))
         .children(match how {
             Setup::Still => None,
-            Setup::Saving => Some(say("salvando...".into(), faint())),
-            Setup::Saved => Some(say("Chave salva".into(), muted())),
-            Setup::Failed(why) => Some(say(why, accent())),
+            Setup::Saving => Some(say(tr("salvando...", "saving...").into(), faint())),
+            Setup::Saved => Some(say(tr("Chave salva", "Key saved").into(), muted())),
+            Setup::Failed(why) => Some(say(why.now(), accent())),
         });
 
     let login = s.sp.login_state();
     let account = sp::has_account() && login != Login::Out;
     let state = match login {
-        Login::Waiting => "esperando o navegador",
-        Login::Setup if player && key => "falta um passo",
-        _ if account => "conectada",
-        _ => "falta",
+        Login::Waiting => tr("esperando o navegador", "waiting for the browser"),
+        Login::Setup if player && key => tr("falta um passo", "one step left"),
+        _ if account => tr("conectada", "connected"),
+        _ => tr("falta", "missing"),
     };
-    let mut third = part("sp-account").child(step("3. Sua conta Premium", state, account && login != Login::Setup));
+    let mut third = part("sp-account").child(step(tr("3. Sua conta Premium", "3. Your Premium account"), state, account && login != Login::Setup));
     if player && key && login == Login::Setup {
         third = third.child(say(s.sp.why(), muted()));
     }
     if !account || login == Login::Waiting {
-        third = third.child(row().child(button("sp-login", "Entrar ↗", player && key && !typed, |s, _| s.sp.login())));
+        third = third.child(row().child(button("sp-login", tr("Entrar ↗", "Sign in ↗"), player && key && !typed, |s, _| s.sp.login())));
     }
     col().w_full().child(first).child(second).child(third)
 }
 
+/// This version, and the next one when there is one
+fn version(on: bool) -> El {
+    let state = update::now();
+    let (says, press) = match &state {
+        State::Unknown => (String::new(), Some(tr("Procurar", "Check"))),
+        State::Looking => (tr("procurando...", "checking...").into(), None),
+        State::Current => (tr("é a mais nova", "up to date").into(), Some(tr("Procurar", "Check"))),
+        State::Ready(r) => (tr!("saiu a {}", "{} is out", r.version), Some(tr("Atualizar agora", "Update now"))),
+        State::Bringing(r) => (tr!("baixando a {}...", "downloading {}...", r.version), None),
+        State::Installing(r) => (tr!("instalando a {}...", "installing {}...", r.version), None),
+        State::Failed(..) => (String::new(), Some(tr("Tentar de novo", "Try again"))),
+    };
+    let new = matches!(state, State::Ready(_) | State::Failed(_, Some(_)));
+    let page = new.then(|| button("update-page", tr("O que mudou ↗", "What's new ↗"), false, |_, _| sys::open(update::PAGE, "")));
+    let go = press.map(|name| button("update-go", name, new, |s, _| {
+        s.picked = UPDATE;
+        update::press();
+    }));
+    let first = row().w_full().h(28.0).center_y().gap(8.0)
+        .child(t(tr!("Versão {}", "Version {}", update::MINE), BODY, if on { ink() } else { muted() }).grow(1.0))
+        .child(t(says, SMALL, if new { accent() } else { faint() }));
+    let out = col().w_full().px(12.0).py(4.0).gap(4.0);
+    // One button fits beside the version. With what is new, or what went wrong, they go below
+    if !new {
+        let out = out.child(first.children(go));
+        return match state {
+            State::Failed(why, _) => out.child(t(why.now(), SMALL, muted()).w_full().max_lines(2)),
+            _ => out,
+        };
+    }
+    let why = match state {
+        State::Failed(why, _) => why.now(),
+        _ if settings::now().updates => tr("Entra sozinha na próxima vez que o metal abrir", "Installs by itself the next time metal opens"),
+        _ => tr("O metal fecha e volta sozinho em alguns segundos", "Metal closes and comes back by itself in a few seconds"),
+    };
+    out.child(first).child(t(why, SMALL, muted()).w_full().max_lines(2)).child(row().gap(8.0).children(go).children(page))
+}
+
 fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
-    let name_of = |name: &'static str| t(name, BODY, if i == s.picked { ink() } else { muted() }).grow(1.0);
-    let tall = |name: &'static str, value: String, control: El| {
+    let name_of = |name: Tr| t(name.now(), BODY, if i == s.picked { ink() } else { muted() }).grow(1.0);
+    let tall = |name: Tr, value: String, control: El| {
         col().w_full().min_h(52.0).px(12.0).py(3.0).justify_center().gap(4.0)
             .child(row().w_full().child(name_of(name)).child(t(value, SMALL, faint()))).child(control)
     };
     let out = match SETS[i] {
         Set::Accent => {
-            let name = settings::COLORS.iter().find(|c| c.1 == now.accent).map_or_else(|| format!("#{:06x}", now.accent), |c| c.0.to_string());
-            tall("Cor", name, col().w_full().child(swatches(i, "color", &settings::COLORS, now.accent, |s| &mut s.accent)).child(hue(i, now.accent)))
+            let name = settings::COLORS.iter().find(|c| c.1 == now.accent).map_or_else(|| format!("#{:06x}", now.accent), |c| c.0.into());
+            tall(Tr("Cor", "Color"), name, col().w_full().child(swatches(i, "color", &settings::COLORS, now.accent, |s| &mut s.accent)).child(hue(i, now.accent)))
         }
         Set::Bar => {
-            let name = settings::BARS.iter().find(|c| c.1 == now.bar).map_or_else(|| format!("#{:06x}", now.bar), |c| c.0.to_string());
-            tall("Barra, dock e ilha", name, col().w_full().child(swatches(i, "bar", &settings::BARS, now.bar, |s| &mut s.bar)).child(bar_mixer(i, now.bar)))
+            let name = settings::BARS.iter().find(|c| c.1 == now.bar).map_or_else(|| format!("#{:06x}", now.bar), |c| c.0.into());
+            tall(Tr("Barra, dock e ilha", "Bar, dock and island"), name, col().w_full().child(swatches(i, "bar", &settings::BARS, now.bar, |s| &mut s.bar)).child(bar_mixer(i, now.bar)))
         }
-        Set::Font => tall("Fonte", now.font.to_string(), font_list(s, i, now.font)),
-        Set::Theme => tall("Tema", THEMES[now.theme].name.to_string(), themes(i, now.theme)),
+        Set::Font => tall(Tr("Fonte", "Font"), now.font.to_string(), font_list(s, i, now.font)),
+        Set::Theme => tall(Tr("Tema", "Theme"), THEMES[now.theme].name.into(), themes(i, now.theme)),
         Set::Number(name, unit, (low, high), _, of) => {
             let value = *of(now);
             let share = (value - low) as f32 / (high - low) as f32;
-            let control = slider(name, name, share, value == low, el().fill(if value == low { faint() } else { accent() }), move |s: &mut Panel, share, _| {
+            let control = slider(name.0, name.now(), share, value == low, el().fill(if value == low { faint() } else { accent() }), move |s: &mut Panel, share, _| {
                 s.picked = i;
                 settings::change(|s| *of(s) = low + (share * (high - low) as f32).round() as u32);
             });
@@ -623,21 +697,22 @@ fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
         }
         Set::Choice(name, all, of) => {
             let on = *of(now);
-            let one = |(n, what): (usize, &&'static str)| {
-                let out = el().key(format!("choice-{what}")).role("button").label(*what).w(0.0).grow(1.0).h_full().center().radius(radius() * 0.4)
+            let one = |(n, what): (usize, &Tr)| {
+                let out = el().key(format!("choice-{}", what.0)).role("button").label(what.now()).w(0.0).grow(1.0).h_full().center().radius(radius() * 0.4)
                     .on_press(move |s: &mut Panel| {
                         s.picked = i;
                         settings::change(|s| *of(s) = n);
                     })
-                    .child(t(*what, SMALL, if n == on { ink() } else { muted() }));
+                    .child(t(what.now(), SMALL, if n == on { ink() } else { muted() }));
                 if n == on { out.fill(raised()) } else { out.hover_fill(hover()) }
             };
             let control = row().w_full().h(26.0).padding(2.0).gap(2.0).radius(radius() * 0.5).border(1.0, line()).children(all.iter().enumerate().map(one).collect::<Vec<_>>());
             tall(name, String::new(), control)
         }
+        Set::Update => version(i == s.picked),
         Set::Keys => shortcuts::view(s),
         Set::Spotify => spotify(s),
-        Set::Switch(name, of) => row().role("switch").label(name).w_full().h(36.0).px(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
+        Set::Switch(name, of) => row().role("switch").label(name.now()).w_full().h(36.0).px(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
             .on_press(move |s: &mut Panel| {
                 s.picked = i;
                 step(SETS[i], 0);
@@ -655,19 +730,20 @@ fn settings_view(s: &Panel) -> El {
     let mut now = settings::now();
     let title = |key: &'static str, name: &'static str| at_once(row().key(key)).w_full().h(26.0).px(12.0).center_y().child(t(name, SMALL, faint()));
     let page = pages().iter().rposition(|p| s.picked >= p.1).unwrap_or(0);
-    let tab = |(n, &(name, first)): (usize, &(&'static str, usize))| {
+    let tab = |(n, &(name, first)): (usize, &(Tr, usize))| {
         let on = n == page;
-        let out = row().key(format!("tab-{name}")).role("tab").label(name).w(0.0).grow(1.0).h(26.0).center().radius(radius() * 0.5).on_press(move |s: &mut Panel, tx: &mut Tx| {
+        let out = row().key(format!("tab-{}", name.0)).role("tab").label(name.now()).w(0.0).grow(1.0).h(26.0).center().radius(radius() * 0.5).on_press(move |s: &mut Panel, tx: &mut Tx| {
                 s.picked = first;
                 s.keys.close();
                 // What the panel does not cover yet would still close it
                 animate(tx);
             })
-            .child(t(name, STRONG, if on { ink() } else { faint() }));
+            .child(t(name.now(), STRONG, if on { ink() } else { faint() }));
         at_once(if on { out.fill(raised()) } else { out.hover_fill(hover()) })
     };
-    let line = |first: usize| row().w_full().gap(2.0).children(pages().iter().enumerate().skip(first).take(3).map(tab).collect::<Vec<_>>());
-    let tabs = at_once(col().key("tabs")).w_full().gap(2.0).mb(4.0).child(line(0)).child(line(3));
+    let half = pages().len().div_ceil(2);
+    let line = |first: usize| row().w_full().gap(2.0).children(pages().iter().enumerate().skip(first).take(half).map(tab).collect::<Vec<_>>());
+    let tabs = at_once(col().key("tabs")).w_full().gap(2.0).mb(4.0).child(line(0)).child(line(half));
     let mut out = at_once(col().key("settings")).w_full().padding(8.0).child(tabs);
     let first = pages()[page].1;
     for i in first..pages().get(page + 1).map_or(sets(), |p| p.1) {
@@ -676,13 +752,13 @@ fn settings_view(s: &Panel) -> El {
             if i > first {
                 out = out.child(at_once(rule().key("rule")).mt(6.0).mb(4.0));
             }
-            out = out.child(if shared { title("shared", "em todos os programas") } else { title("own", "só no metal") });
+            out = out.child(if shared { title("shared", tr("em todos os programas", "in every program")) } else { title("own", tr("só no metal", "only in metal")) });
         }
         out = out.child(set(s, i, &mut now));
     }
     match settings::problem() {
         Some(why) => out.child(at_once(col().key("problem")).w_full().px(12.0).py(8.0).gap(2.0)
-            .child(t("não deu para salvar", SMALL, accent())).child(t(why, SMALL, muted()).w_full())),
+            .child(t(tr("não deu para salvar", "couldn't save"), SMALL, accent())).child(t(why, SMALL, muted()).w_full())),
         None => out,
     }
 }
@@ -693,6 +769,8 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         Kind::Power => power(s),
         Kind::Settings => settings_view(s),
         Kind::Quick => quick::view(s),
+        Kind::Privacy => privacy::view(s),
+        Kind::Programs(_) => tasks::view(s),
         Kind::Pet => care::view(s, cx.is_reduced_motion()),
     };
     let panel = col().key("panel").w_full().fill(bg()).clip_rounded(radius()).on_press(|_: &mut Panel| {})
@@ -714,7 +792,7 @@ pub mod tests {
 
     pub fn panel(kind: Kind) -> Runtime<Panel> {
         let state = Panel {
-            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), care: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
+            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), care: Default::default(), tasks: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
             can_hibernate: false, closed: Instant::now(), seen: 0, entrance: None,
         };
         let mut rt = App::new(AppSpec::<Panel> { poll: Some(poll), on_key: Some(on_key), ..AppSpec::without_init("panel", SIZE, view) }).with_state(state).headless_runtime(SIZE, Env::default());
@@ -749,7 +827,7 @@ pub mod tests {
         };
         assert_eq!(press(&mut rt, "color-Azul", 0.5).accent, 0x7ab0ff);
         assert_eq!(press(&mut rt, "color-Pink", 0.5).accent, 0xff66ad);
-        assert_eq!(THEMES[press(&mut rt, "theme-Frosted", 0.5).theme].name, "Frosted");
+        assert_eq!(THEMES[press(&mut rt, "theme-Frosted", 0.5).theme].name.0, "Frosted");
         // The panel has its new height in 0.25 s, and what is at the bottom hears the mouse
         let wait = |rt: &mut Runtime<Panel>| (0..15).for_each(|_| { rt.frame(1.0 / 60.0); });
         // Any hue, and the same one from dark to light
@@ -772,12 +850,19 @@ pub mod tests {
         assert_eq!(press(&mut rt, &format!("font-{second}"), 0.5).font, second);
         fits(&rt);
 
-        press(&mut rt, "tab-Geral", 0.5);
+        press(&mut rt, "tab-Janelas", 0.5);
         wait(&mut rt);
+        let tiles = format!("set-{WINDOWS}");
+        assert!(!press(&mut rt, &tiles, 0.3).tiles);
+        assert!(press(&mut rt, &tiles, 0.9).tiles);
         assert_eq!(press(&mut rt, "slider-Cantos", 0.5).radius, 12);
         assert_eq!(press(&mut rt, "slider-Cantos", 0.999).radius, 24);
         assert_eq!(press(&mut rt, "slider-Espaço entre janelas", 0.001).gap, 0);
-        let bunny = format!("set-{}", GENERAL + 3);
+        fits(&rt);
+
+        press(&mut rt, "tab-Geral", 0.5);
+        wait(&mut rt);
+        let bunny = format!("set-{}", GENERAL + 1);
         assert!(!press(&mut rt, &bunny, 0.3).bunny);
         assert!(press(&mut rt, &bunny, 0.9).bunny);
         fits(&rt);
@@ -810,6 +895,29 @@ pub mod tests {
         // From the first one up to the last, and over the two pages that the arrows do not change
         assert_eq!((key(Key::Right).dock.trash, key(Key::Left).dock.trash), (true, false));
         assert_eq!(rt.state.first, fonts::all().len() - FONTS);
+    }
+
+    #[test]
+    fn the_new_version_has_its_place() {
+        let mut rt = panel(Kind::Settings);
+        assert!(matches!(SETS[UPDATE], Set::Update));
+        rt.update(|s, _| s.picked = UPDATE);
+        roll(&mut rt, "");
+        assert!(at(&rt, "update-go").is_some() && at(&rt, "update-page").is_none());
+        // Whatever it has to say, and with bigger letters
+        settings::change(|s| s.text = settings::TEXT.1);
+        let r = update::pretend;
+        for (state, press, page) in [
+            (State::Looking, false, false), (State::Current, true, false), (State::Ready(r()), true, true), (State::Bringing(r()), false, false),
+            (State::Installing(r()), false, false), (State::Failed(update::EARLY, None), true, false),
+            (State::Failed(update::BROKEN, Some(r())), true, true),
+        ] {
+            update::set(state.clone());
+            rt.update(|_, _| {});
+            roll(&mut rt, "");
+            assert_eq!((at(&rt, "update-go").is_some(), at(&rt, "update-page").is_some()), (press, page), "{state:?}");
+            fits(&rt);
+        }
     }
 
     #[test]
@@ -878,8 +986,8 @@ pub mod tests {
         assert_eq!(press(&mut rt, "choice-Embaixo", 0.5).side, 0);
         assert_eq!(press(&mut rt, "slider-Tamanho dos ícones", 0.5).size, 52);
         assert_eq!(press(&mut rt, "slider-Ampliação sob o mouse", 0.001).zoom, 0);
-        assert!(press(&mut rt, "set-17", 0.5).hide);
-        assert!(!press(&mut rt, "set-18", 0.5).trash);
+        assert!(press(&mut rt, &format!("set-{}", DOCK + 3), 0.5).hide);
+        assert!(!press(&mut rt, &format!("set-{}", DOCK + 4), 0.5).trash);
         press(&mut rt, "tab-Cores", 0.5);
         assert!(at(&rt, "color-Azul").is_some());
     }
@@ -893,7 +1001,7 @@ pub mod tests {
         settings::change(|s| s.text = settings::TEXT.1);
         rt.update(|s, _| {
             let mut snap = (*s.hub.snap()).clone();
-            snap.net.why = Some("O Windows não deixou. Veja Ajustes, Privacidade, Rádios".into());
+            snap.net.why = Some(crate::net::DENIED.into());
             s.hub.publish(snap);
         });
         roll(&mut rt, "");
@@ -928,6 +1036,22 @@ pub mod tests {
     }
 
     #[test]
+    fn the_panel_tells_who_uses_the_microphone() {
+        let mut rt = panel(Kind::Privacy);
+        assert!(at(&rt, "privacy-turn").is_none(), "there is no microphone to mute");
+        rt.update(|s, _| privacy::pretend(&s.hub, false, true));
+        roll(&mut rt, "");
+        assert!(at(&rt, r"mic-C:\o\obs64.exe").is_some() && at(&rt, r"camera-C:\d\Discord.exe").is_some() && at(&rt, r"camera-C:\o\obs64.exe").is_none());
+        let r = at(&rt, "privacy-turn").unwrap();
+        rt.pointer_move(r[0] + 20.0, r[1] + 18.0);
+        rt.pointer_down(r[0] + 20.0, r[1] + 18.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(r[0] + 20.0, r[1] + 18.0);
+        rt.frame(1.0 / 60.0);
+        assert_eq!(privacy::now().mics, (2, 2));
+    }
+
+    #[test]
     fn the_slider_follows_the_volume() {
         let mut rt = panel(Kind::Mixer);
         rt.state.mixer.pretend();
@@ -945,5 +1069,26 @@ pub mod tests {
         assert_eq!(drag(1.0), 0.0);
         assert!((drag(r[2] / 2.0) - 0.5).abs() < 0.01);
         assert_eq!(drag(r[2] - 1.0), 1.0);
+    }
+
+    #[test]
+    fn the_language_changes_with_the_panel_open() {
+        let mut rt = panel(Kind::Settings);
+        rt.update(|s, _| s.picked = GENERAL);
+        roll(&mut rt, "");
+        let mut press = |key: &str| {
+            let r = at(&rt, key).unwrap_or_else(|| panic!("no {key}"));
+            let (x, y) = (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, y);
+            rt.frame(1.0 / 60.0);
+            fits(&rt);
+            (settings::now().language, PAGES[3].0.now())
+        };
+        assert_eq!(press("choice-English"), (2, "General"));
+        assert_eq!(press("choice-Português"), (1, "Geral"));
+        assert_eq!(press("choice-Automático"), (0, "Geral"));
     }
 }

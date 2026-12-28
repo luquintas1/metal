@@ -1,5 +1,6 @@
 //! What a program in the dock opens with the right button: its windows, wherever they are, and
 //! what can be done with it.
+use crate::lang::tr;
 use crate::frost::{self, Place};
 use crate::hub::{DockApp, Hub, Snap};
 use crate::look::*;
@@ -97,12 +98,12 @@ fn lines(snap: &Snap, app: &DockApp) -> Vec<Line> {
             Line { what: What::Window(h), text: if title.is_empty() { app.name.clone() } else { title.into() }, mark }
         })
         .collect();
-    out.push(line(What::New, if app.windows.is_empty() { "Abrir" } else { "Nova janela" }));
-    out.push(line(What::Pin, if app.pinned { "Tirar do dock" } else { "Fixar no dock" }));
+    out.push(line(What::New, if app.windows.is_empty() { tr("Abrir", "Open") } else { tr("Nova janela", "New window") }));
+    out.push(line(What::Pin, if app.pinned { tr("Tirar do dock", "Remove from dock") } else { tr("Fixar no dock", "Keep in dock") }));
     match app.windows.len() {
         0 => {}
-        1 => out.push(line(What::Close, "Fechar a janela")),
-        n => out.push(line(What::Close, &format!("Fechar as {n} janelas"))),
+        1 => out.push(line(What::Close, tr("Fechar a janela", "Close window"))),
+        n => out.push(line(What::Close, &tr!("Fechar as {n} janelas", "Close all {n} windows"))),
     }
     out
 }
@@ -218,13 +219,13 @@ fn line_of(s: &Menu, i: usize, l: &Line, focused: isize) -> El {
             out = out.child(el().size(18.0, 18.0).radius(5.0).center().border(1.0, line()).child(t(l.mark.clone(), SMALL, if h == focused { accent() } else { faint() })));
         }
         out = out.child(t(l.text.clone(), BODY, color).min_w(0.0).grow(1.0).truncate())
-            .child(el().key(format!("close-{i}")).role("button").label(format!("Fechar: {}", l.text)).size(24.0, 24.0).radius(radius() * 0.4).center().hover_fill(raised())
+            .child(el().key(format!("close-{i}")).role("button").label(tr!("Fechar: {}", "Close: {}", l.text)).size(24.0, 24.0).radius(radius() * 0.4).center().hover_fill(raised())
                 .on_press(move |_: &mut Menu| sys::close(h))
                 .child(t("×", STRONG, faint())));
     } else {
         out = out.child(t(l.text.clone(), BODY, color).grow(1.0));
         if on && s.sure {
-            out = out.child(t("de novo confirma", SMALL, accent()).mr(5.0));
+            out = out.child(t(tr("de novo confirma", "again to confirm"), SMALL, accent()).mr(5.0));
         }
     }
     if on { out.fill(raised()).child(metal(0.0).absolute(0.0, 9.0).size(3.0, 16.0).radius(1.5)) } else { out.hover_fill(hover()) }
@@ -241,7 +242,7 @@ pub fn view(s: &Menu, cx: &mut Cx<Menu>) -> El {
     for (i, l) in all.iter().enumerate() {
         if i == windows && windows > 0 {
             if app.windows.len() > MOST {
-                list = list.child(at_once(row().key("more")).w_full().h(ROW).px(10.0).center_y().child(t(format!("e mais {}", app.windows.len() - MOST), SMALL, faint())));
+                list = list.child(at_once(row().key("more")).w_full().h(ROW).px(10.0).center_y().child(t(tr!("e mais {}", "and {} more", app.windows.len() - MOST), SMALL, faint())));
             }
             list = list.child(at_once(col().key("rule")).w_full().h(RULE).justify_center().child(rule()));
         }

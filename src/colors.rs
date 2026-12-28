@@ -58,7 +58,7 @@ pub fn over(bg: u32) -> Theme {
     let (dark, light) = (hsl([h, s * 0.6, 0.09]), hsl([h, s * 0.7, 0.96]));
     let ink = legible(if contrast(dark, bg) > contrast(light, bg) { dark } else { light }, bg, 9.0);
     let soft = |t: f32, least: f32| legible(mix(ink, bg, t), bg, least);
-    Theme { name: "", bg, panel: mix(bg, ink, 0.05), raised: mix(bg, ink, 0.13), line: mix(bg, ink, 0.18), ink, muted: soft(0.2, 5.5), faint: soft(0.36, 4.4), glass: false }
+    Theme { name: Default::default(), bg, panel: mix(bg, ink, 0.05), raised: mix(bg, ink, 0.13), line: mix(bg, ink, 0.18), ink, muted: soft(0.2, 5.5), faint: soft(0.36, 4.4), glass: false }
 }
 
 #[cfg(test)]

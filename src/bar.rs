@@ -1,4 +1,5 @@
 //! The bar at the top of each monitor.
+use crate::lang::tr;
 use crate::bunny::{self, Bunny};
 use crate::gauge::{self, Bad, Gauges};
 use crate::hub::{Hub, Snap, Workspace};
@@ -7,7 +8,7 @@ use crate::look::*;
 use crate::metal::{Flow, metal};
 use crate::net::{By, Level};
 use crate::panel::{self, Kind, Panel};
-use crate::{care, pet, quick, sys, wm};
+use crate::{care, pet, privacy, quick, sys, tasks, wm};
 use rune::{AppHandle, Cx, El, PointerEvent, PointerPress, Tx, Waker, WheelEvent, el, icon, row};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -39,13 +40,13 @@ fn spaces(x: &Snap, monitor: (i32, i32)) -> Vec<&Workspace> {
 fn tags(x: &Snap) -> Vec<String> {
     let Some(wm) = &x.wm else { return vec![] };
     let mode = Some(wm.mode.to_uppercase()).filter(|m| !m.is_empty());
-    mode.into_iter().chain(wm.paused.then(|| "PAUSADO".into())).collect()
+    mode.into_iter().chain(wm.paused.then(|| tr("PAUSADO", "PAUSED").into())).collect()
 }
 
 /// Whether the left side of this monitor's bar looks different, or the island needs other room
 fn moved(old: &Snap, new: &Snap, monitor: (i32, i32)) -> bool {
     let left = |x| spaces(x, monitor).into_iter().map(|w| (w.name.clone(), w.focused, w.shown)).collect::<Vec<_>>();
-    left(old) != left(new) || tags(old) != tags(new) || old.island != new.island || old.net.level != new.net.level
+    left(old) != left(new) || tags(old) != tags(new) || old.update != new.update || old.island != new.island || old.net.level != new.net.level || old.privacy != new.privacy
 }
 
 pub fn poll(s: &mut Bar, clock: f64, tx: &mut Tx) -> bool {
@@ -123,7 +124,7 @@ fn space(w: &Workspace) -> El {
 
 pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     let (x, g, still) = (&s.snap, &s.gauges, cx.is_reduced_motion());
-    let logo = el().key("logo").role("button").label("Pesquisar").w(logo::SIZE.0 + 22.0).h_full().center()
+    let logo = el().key("logo").role("button").label(tr("Pesquisar", "Search")).w(logo::SIZE.0 + 22.0).h_full().center()
         .on_hover_change(|s: &mut Bar, on, tx: &mut Tx| {
             s.flow.hold(on);
             if on {
@@ -145,14 +146,23 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     for tag in tags(x) {
         left = left.child(pops(row().key(format!("tag-{tag}")).ml(8.0).px(6.0).h(18.0).radius(radius() * 0.3).center_y().fill(accent()).child(t(tag, SMALL, bg()))));
     }
+    if let Some(version) = &x.update {
+        left = left.child(pops(row().key("update").role("button").label(tr!("Atualizar o metal para a versão {version}", "Update metal to version {version}")).ml(8.0).px(6.0).h(18.0).radius(radius() * 0.3).center_y().fill(raised()).hover_fill(hover())
+            .on_press(|s: &mut Bar| match crate::update::now() {
+                crate::update::State::Ready(_) => crate::update::press(),
+                // Why it did not work is there
+                _ => if let Some(p) = &s.panel { p.update(panel::show_update) },
+            })
+            .child(t(format!("↑ {version}"), SMALL, accent()))));
+    }
     let title = row().grow(1.0).min_w(0.0).ml(12.0).gap(8.0).center_y()
         .child(t("❯", BODY, accent())).child(t(x.title(), BODY, muted()).truncate());
 
     // Its numbers may change together with the workspaces, and those never move
     let mut right = row().key("numbers").h_full().instant_changes().center_y().gap(18.0).pr(14.0);
     if x.settings.numbers {
-        right = right.child(ring(format!("{:.0}%", x.cpu.last().unwrap_or(&0.0) * 100.0), 28.0, false, g.cpu.view(&CHIP, Bad::Full, false, still)).key("cpu").role("group").label("Processador"))
-            .child(ring(format!("{:.0}%", x.memory * 100.0), 28.0, false, g.memory.view(&MEMORY, Bad::Full, false, still)).key("memory").role("group").label("Memória"));
+        right = right.child(ring(format!("{:.0}%", x.cpu.last().unwrap_or(&0.0) * 100.0), 28.0, false, g.cpu.view(&CHIP, Bad::Full, false, still)).key("cpu").role("button").label(tr("Processador", "Processor")).hit().on_press(|s: &mut Bar| open(s, Kind::Programs(tasks::By::Cpu))))
+            .child(ring(format!("{:.0}%", x.memory * 100.0), 28.0, false, g.memory.view(&MEMORY, Bad::Full, false, still)).key("memory").role("button").label(tr("Memória", "Memory")).hit().on_press(|s: &mut Bar| open(s, Kind::Programs(tasks::By::Memory))));
     }
     // The internet and the volume share an island. Each bar grows from its own icon
     let half = |key: &str, label: &str| row().key(key.to_string()).role("button").label(label.to_string()).h_full().gap(7.0).center_y().hit();
@@ -160,14 +170,14 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
     let roomy = cx.window_size().0 >= 1500.0;
     let long = if roomy { 32.0 } else { 20.0 };
     // Always there: it is how one knows that there is internet
-    let online = half("net", "Rede").on_press(|s: &mut Bar| open(s, Kind::Quick));
+    let online = half("net", tr("Rede", "Network")).on_press(|s: &mut Bar| open(s, Kind::Quick));
     let mut pair = row().key("pair").h(22.0).px(9.0).gap(12.0).radius(radius() * 0.5).center_y().fill(raised()).child(match quick::trouble(&x.net) {
         Some(what) => online.child(row().key("trouble").px(6.0).h(16.0).radius(radius() * 0.3).center_y().fill(accent()).child(t(what, SMALL, bg()))),
         None => {
             let known = x.net.level == Level::Internet;
             let color = if !known { muted() } else if x.quality.is_some_and(|q| q.bad()) { accent() } else { ink() };
             let says = match x.quality {
-                Some(q) if known && q.lost == 100 => "caiu".into(),
+                Some(q) if known && q.lost == 100 => tr("caiu", "down").into(),
                 Some(q) if known => format!("{}ms", q.wait.min(999)),
                 _ => if known { "ok" } else { "..." }.into(),
             };
@@ -183,7 +193,7 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
         }
     });
     if let Some((volume, muted_now)) = x.volume {
-        let value = if muted_now { "mudo".into() } else { format!("{volume}%") };
+        let value = if muted_now { tr("mudo", "muted").into() } else { format!("{volume}%") };
         let color = if muted_now { muted() } else { ink() };
         pair = pair.child(half("volume", "Volume")
             .on_press(|s: &mut Bar| open(s, Kind::Mixer))
@@ -198,20 +208,21 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
         right = right.child(row().key("battery").h_full().gap(4.0).center_y().children(power)
             .child(ring(format!("{percent}%"), 28.0, false, g.battery.view(&BATTERY, if charging { Bad::Never } else { Bad::Empty }, false, still))));
     }
-    let tray = el().key("taskbar").role("button").label("Barra do Windows").size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
+    let tray = el().key("taskbar").role("button").label(tr("Barra do Windows", "Windows taskbar")).size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
         .on_press(|s: &mut Bar| toggle_taskbar(&s.hub))
         .child(t(if x.taskbar { "▾" } else { "▴" }, BODY, if x.taskbar { accent() } else { faint() }));
-    let power = el().key("power").role("button").label("Energia").size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
+    let power = el().key("power").role("button").label(tr("Energia", "Power")).size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
         .on_press(|s: &mut Bar| open(s, Kind::Power))
         .child(icon(&POWER, 14.0).color(accent()));
-    right = right.child(row().gap(6.0).child(tray).child(power));
+    // At this end: on a small screen the island can cover the other one
+    right = right.children(privacy::sign(x, roomy)).child(row().gap(6.0).child(tray).child(power));
     // The island is another window, right over it, with the same clock
     let clock = gauge::clock(x).min_w(x.island).justify_center();
 
     // Both sides take the same room, whatever is in them, so the clock stays in the middle
     let mut home = row().h_full();
     if x.settings.bunny && let Some(b) = &s.bunny {
-        let mut field = el().key("bunny").role("button").label("Coelhinho").w(bunny::FIELD).h_full()
+        let mut field = el().key("bunny").role("button").label(tr("Coelhinho", "Bunny")).w(bunny::FIELD).h_full()
             .on_secondary_press(|s: &mut Bar, _: PointerPress, _| open(s, Kind::Pet));
         // While it is at home its place is empty, and a click calls it back
         field = if x.pet.home {
@@ -225,7 +236,7 @@ pub fn view(s: &Bar, cx: &mut Cx<Bar>) -> El {
                 .child(b.view(still))
         };
         for at in x.pet.mess.into_iter().filter(|at| *at > 0) {
-            field = field.child(pops(el().key(format!("mess-{at}")).role("button").label("Limpar").absolute(care::place(at, bunny::FIELD) - 9.0, 11.0).size(18.0, 20.0).center().press_scale(0.8)
+            field = field.child(pops(el().key(format!("mess-{at}")).role("button").label(tr("Limpar", "Clean up")).absolute(care::place(at, bunny::FIELD) - 9.0, 11.0).size(18.0, 20.0).center().press_scale(0.8)
                 .on_press(move |s: &mut Bar, tx: &mut Tx| {
                     pet::change(|p| p.sweep(at));
                     s.hub.restyle();
@@ -277,6 +288,22 @@ pub fn pretend(s: &mut Bar) {
     x.quality = Some(crate::quality::Quality { wait: 86, shake: 9, lost: 0 });
     s.gauges.follow(&x, 0.0);
     s.gauges.land();
+    s.hub.publish(x);
+    (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
+}
+
+/// For the pictures: a call with the camera on
+#[cfg(debug_assertions)]
+pub fn watched(s: &mut Bar, muted: bool) {
+    privacy::pretend(&s.hub, muted, true);
+    (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
+}
+
+/// For the pictures: a newer version has come out
+#[cfg(debug_assertions)]
+pub fn outdate(s: &mut Bar) {
+    let mut x = (*s.snap).clone();
+    x.update = Some(crate::update::pretend().version);
     s.hub.publish(x);
     (s.snap, s.seen) = (s.hub.snap(), s.hub.version());
 }
@@ -395,6 +422,55 @@ mod tests {
     }
 
     #[test]
+    fn it_tells_about_a_new_version() {
+        let (hub, mut rt) = bar((0, 0));
+        assert_eq!(at(&rt, "update"), None);
+        let clock = at(&rt, "clock");
+        change(&hub, |x| x.update = Some("0.10.0".into()));
+        roll(&mut rt, "");
+        assert!(at(&rt, "update").is_some());
+        // Nothing beside the title makes room for it
+        assert_eq!(at(&rt, "clock"), clock);
+    }
+
+    #[test]
+    fn it_tells_who_uses_the_microphone_and_the_camera() {
+        // Also with the island turned off
+        let (hub, mut rt) = bar((0, 0));
+        crate::settings::change(|s| (s.island, s.text) = (false, crate::settings::TEXT.1));
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
+        privacy::pretend(&hub, false, true);
+        roll(&mut rt, "");
+        let r = at(&rt, "privacy").unwrap();
+        assert!(at(&rt, "clock").map(|c| c[0] + c[2]).unwrap() <= r[0] && r[0] + r[2] < at(&rt, "taskbar").unwrap()[0], "{r:?}");
+        assert!(at(&rt, "privacy-camera").is_some());
+        // A click on the microphone mutes it, and another one opens it
+        let r = at(&rt, "privacy-mic").unwrap();
+        for muted in [2, 0] {
+            rt.pointer_move(r[0] + 5.0, r[1] + 5.0);
+            rt.pointer_down(r[0] + 5.0, r[1] + 5.0);
+            rt.frame(film::STEP);
+            rt.pointer_up(r[0] + 5.0, r[1] + 5.0);
+            roll(&mut rt, "");
+            assert_eq!(privacy::now().mics, (2, muted));
+        }
+        crate::settings::change(|s| s.privacy = false);
+        hub.restyle();
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
+        // Mute, the sign stays, or nobody would know why
+        privacy::toggle();
+        hub.restyle();
+        roll(&mut rt, "");
+        assert!(at(&rt, "privacy-mic").is_some() && at(&rt, "privacy-camera").is_none());
+        privacy::toggle();
+        hub.restyle();
+        roll(&mut rt, "");
+        assert_eq!(at(&rt, "privacy"), None);
+    }
+
+    #[test]
     fn it_tells_when_there_is_no_internet() {
         let (hub, mut rt) = bar((0, 0));
         change(&hub, |x| x.net.level = Level::Local);
@@ -442,7 +518,8 @@ mod tests {
         let middle = |rt: &Runtime<Bar>| at(rt, "clock").map(|r| r[0] + r[2] / 2.0).unwrap();
         assert!((middle(&rt) - 600.0).abs() < 1.0, "{}", middle(&rt));
         let (clock, numbers) = (at(&rt, "clock").unwrap(), at(&rt, "numbers").unwrap());
-        assert!(clock[0] + clock[2] <= numbers[0], "{clock:?} {numbers:?}");
+        // The font of the computer, when it has it, is a hair wider than ours. The sides of the clock are empty
+        assert!(clock[0] + clock[2] <= numbers[0] + 1.0, "{clock:?} {numbers:?}");
         change(&hub, |x| {
             x.wm = None;
             x.windows[0].title = "A very long title ".repeat(20);

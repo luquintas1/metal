@@ -5,6 +5,7 @@
 //! Metal itself changes at once. The files wait until nothing has changed for a moment, or a
 //! slider would write them for each pixel.
 use crate::fonts;
+use crate::lang::{self, Tr, tr};
 use crate::themes::{self, THEMES};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -28,8 +29,13 @@ pub struct Settings {
     pub numbers: bool,
     pub island: bool,
     pub toasts: bool, // The notifications are shown by Metal, and not by Windows
+    pub privacy: bool, // The bar tells who uses the microphone and the camera
     pub tiles: bool, // Metal puts each window in its place
     pub ping: bool, // How good the internet is gets measured, which sends something out
+    pub lyrics: bool, // The island can ask LRCLIB for the words of the music
+    pub updates: bool, // Metal asks GitHub for new versions, and installs them when it opens
+    pub language: usize, // In `LANGUAGES`
+    pub copies: bool, // What is copied can be found again in the spotlight, until Metal closes
     pub dock: Dock,
 }
 
@@ -44,7 +50,7 @@ pub struct Dock {
 }
 
 /// The sides of the screen, as they are called on the screen and in `metal.json`
-pub const SIDES: [&str; 2] = ["Embaixo", "À direita"];
+pub const SIDES: [Tr; 2] = [Tr("Embaixo", "Bottom"), Tr("À direita", "Right")];
 const SIDE_NAMES: [&str; 2] = ["bottom", "right"];
 pub const BOTTOM: usize = 0;
 
@@ -56,51 +62,51 @@ impl Default for Dock {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, bunny: true, flow: true, numbers: true, island: true, toasts: true, tiles: true, ping: true, dock: Dock::default() }
+        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, bunny: true, flow: true, numbers: true, island: true, toasts: true, privacy: true, tiles: true, ping: true, lyrics: true, updates: true, language: 0, copies: true, dock: Dock::default() }
     }
 }
 
 /// No color of its own
 pub const OF_THEME: u32 = u32::MAX;
 
-/// The same names as in `appearance.ps1`, without spaces and accents
-pub const COLORS: [(&str, u32); 16] = [
-    ("Laranja", 0xff9e64),
-    ("Âmbar", 0xffb454),
-    ("Vermelho", 0xff7a7a),
-    ("Rosa", 0xff8fc7),
-    ("Roxo", 0xb99bff),
-    ("Azul", 0x7ab0ff),
-    ("Ciano", 0x6fd3ff),
-    ("Verde", 0x95d56e),
-    ("Rosa claro", 0xffc2dd),
-    ("Pink", 0xff66ad),
-    ("Salmão", 0xffa08f),
-    ("Lilás", 0xd9b8ff),
-    ("Lavanda", 0xa9b4ff),
-    ("Menta", 0x8ff0c8),
-    ("Amarelo", 0xffe066),
-    ("Branco", 0xf0f0f0),
+/// In Portuguese, the same names as in `appearance.ps1`, without spaces and accents
+pub const COLORS: [(Tr, u32); 16] = [
+    (Tr("Laranja", "Orange"), 0xff9e64),
+    (Tr("Âmbar", "Amber"), 0xffb454),
+    (Tr("Vermelho", "Red"), 0xff7a7a),
+    (Tr("Rosa", "Pink"), 0xff8fc7),
+    (Tr("Roxo", "Purple"), 0xb99bff),
+    (Tr("Azul", "Blue"), 0x7ab0ff),
+    (Tr("Ciano", "Cyan"), 0x6fd3ff),
+    (Tr("Verde", "Green"), 0x95d56e),
+    (Tr("Rosa claro", "Light pink"), 0xffc2dd),
+    (Tr("Pink", "Hot pink"), 0xff66ad),
+    (Tr("Salmão", "Salmon"), 0xffa08f),
+    (Tr("Lilás", "Lilac"), 0xd9b8ff),
+    (Tr("Lavanda", "Lavender"), 0xa9b4ff),
+    (Tr("Menta", "Mint"), 0x8ff0c8),
+    (Tr("Amarelo", "Yellow"), 0xffe066),
+    (Tr("Branco", "White"), 0xf0f0f0),
 ];
 
 /// For the bar
-pub const BARS: [(&str, u32); 16] = [
-    ("Do tema", OF_THEME),
-    ("Rosa-bebê", 0xffd1e3),
-    ("Rosa", 0xff8fc7),
-    ("Pink", 0xff4f9e),
-    ("Cereja", 0xb3124f),
-    ("Vinho", 0x3d1026),
-    ("Ameixa", 0x2a1030),
-    ("Roxo", 0x4a2a8a),
-    ("Azul-noite", 0x101d3a),
-    ("Azul", 0x2a63c9),
-    ("Petróleo", 0x0d3b3e),
-    ("Verde", 0x1f5c3a),
-    ("Laranja", 0xff9e64),
-    ("Amarelo", 0xffe066),
-    ("Cinza", 0x3a3a3a),
-    ("Branco", 0xf5f5f5),
+pub const BARS: [(Tr, u32); 16] = [
+    (Tr("Do tema", "From the theme"), OF_THEME),
+    (Tr("Rosa-bebê", "Baby pink"), 0xffd1e3),
+    (Tr("Rosa", "Pink"), 0xff8fc7),
+    (Tr("Pink", "Hot pink"), 0xff4f9e),
+    (Tr("Cereja", "Cherry"), 0xb3124f),
+    (Tr("Vinho", "Wine"), 0x3d1026),
+    (Tr("Ameixa", "Plum"), 0x2a1030),
+    (Tr("Roxo", "Purple"), 0x4a2a8a),
+    (Tr("Azul-noite", "Midnight blue"), 0x101d3a),
+    (Tr("Azul", "Blue"), 0x2a63c9),
+    (Tr("Petróleo", "Teal"), 0x0d3b3e),
+    (Tr("Verde", "Green"), 0x1f5c3a),
+    (Tr("Laranja", "Orange"), 0xff9e64),
+    (Tr("Amarelo", "Yellow"), 0xffe066),
+    (Tr("Cinza", "Gray"), 0x3a3a3a),
+    (Tr("Branco", "White"), 0xf5f5f5),
 ];
 
 /// What `appearance.ps1` takes
@@ -139,8 +145,13 @@ fn load(dir: &Path) -> Settings {
         numbers: on("numbers", old.numbers),
         island: on("island", old.island),
         toasts: on("toasts", old.toasts),
+        privacy: on("privacy", old.privacy),
         tiles: on("tiles", old.tiles),
         ping: on("ping", old.ping),
+        lyrics: on("lyrics", old.lyrics),
+        updates: on("updates", old.updates),
+        language: own["language"].as_str().and_then(|l| lang::NAMES.iter().position(|n| *n == l)).unwrap_or(old.language),
+        copies: on("copies", old.copies),
         dock: {
             let (d, old) = (&own["dock"], old.dock);
             Dock {
@@ -157,7 +168,17 @@ fn load(dir: &Path) -> Settings {
 #[cfg(not(test))]
 fn with<T>(f: impl FnOnce(&mut Settings) -> T) -> T {
     static NOW: OnceLock<Mutex<Settings>> = OnceLock::new();
-    f(&mut NOW.get_or_init(|| Mutex::new(load(&crate::folder()))).lock().unwrap())
+    let start = || {
+        #[cfg_attr(not(debug_assertions), allow(unused_mut))]
+        let mut s = load(&crate::folder());
+        #[cfg(debug_assertions)]
+        if let Some(language) = lang::asked() {
+            s.language = language;
+        }
+        lang::choose(s.language);
+        Mutex::new(s)
+    };
+    f(&mut NOW.get_or_init(start).lock().unwrap())
 }
 
 /// Tests run at the same time, and each has its own
@@ -195,6 +216,9 @@ pub fn change(f: impl FnOnce(&mut Settings)) {
     let changed = with(|s| {
         let old = *s;
         f(s);
+        if s.language != old.language {
+            lang::choose(s.language);
+        }
         *s != old
     });
     // Without a listener this only draws pictures, and has to leave the files alone
@@ -234,12 +258,12 @@ fn saver() -> Sender<()> {
 
 fn save(dir: &Path, new: Settings) -> Result<(), String> {
     let old = load(dir);
-    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.bunny, s.flow, s.numbers, s.island, s.toasts, s.tiles, s.ping, s.dock);
+    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.bunny, s.flow, s.numbers, s.island, s.toasts, s.tiles, (s.ping, s.lyrics, s.updates, s.copies, s.privacy, s.language), s.dock);
     if own(&old) != own(&new) {
         let d = new.dock;
         let bar = (new.bar != OF_THEME).then(|| format!("#{:06x}", new.bar));
         let dock = json!({ "side": SIDE_NAMES[d.side], "size": d.size, "zoom": d.zoom, "hide": d.hide, "trash": d.trash });
-        let all = json!({ "theme": THEMES[new.theme].name, "bar": bar, "font": new.font, "text": new.text, "bunny": new.bunny, "flow": new.flow, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "tiles": new.tiles, "ping": new.ping, "dock": dock });
+        let all = json!({ "theme": THEMES[new.theme].name.0, "bar": bar, "font": new.font, "text": new.text, "bunny": new.bunny, "flow": new.flow, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "privacy": new.privacy, "tiles": new.tiles, "ping": new.ping, "lyrics": new.lyrics, "updates": new.updates, "language": lang::NAMES[new.language], "copies": new.copies, "dock": dock });
         let text = serde_json::to_string_pretty(&all).unwrap_or_default();
         std::fs::write(dir.join("metal.json"), text + "\n").map_err(|e| e.to_string())?;
     }
@@ -266,7 +290,7 @@ fn save(dir: &Path, new: Settings) -> Result<(), String> {
         return Ok(());
     }
     let said = String::from_utf8_lossy(&out.stderr);
-    Err(said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("appearance.ps1 falhou").to_string())
+    Err(said.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or(tr("appearance.ps1 falhou", "appearance.ps1 failed")).to_string())
 }
 
 #[cfg(test)]
@@ -298,7 +322,7 @@ mod tests {
             [IO.File]::WriteAllText(\"$PSScriptRoot\\appearance.json\", \"{`\"accent`\": `\"$Accent`\", `\"radius`\": $Radius, `\"gap`\": $Gap, `\"dim`\": $Dim}\")";
         std::fs::write(dir.join("appearance.ps1"), script).unwrap();
         let dock = Dock { side: 1, size: 40, zoom: 0, hide: true, trash: false };
-        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, bunny: false, toasts: false, tiles: false, ping: false, dock, ..Default::default() };
+        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, bunny: false, toasts: false, privacy: false, tiles: false, ping: false, lyrics: false, updates: false, language: 2, copies: false, dock, ..Default::default() };
         save(&dir, own).unwrap();
         assert!(dir.join("metal.json").exists() && !dir.join("appearance.json").exists());
         let all = Settings { accent: 0x00d56e, radius: 4, gap: 0, dim: 100, ..own };
@@ -323,8 +347,36 @@ mod tests {
     fn colors_are_the_ones_of_the_script() {
         let Ok(script) = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../appearance.ps1")) else { return };
         for (name, color) in COLORS {
-            let name: String = name.to_lowercase().chars().filter(|c| *c != ' ').map(|c| match c { 'â' | 'ã' | 'á' => 'a', c => c }).collect();
+            let name: String = name.0.to_lowercase().chars().filter(|c| *c != ' ').map(|c| match c { 'â' | 'ã' | 'á' => 'a', c => c }).collect();
             assert!(script.contains(&format!("{name} = '#{color:06x}'")), "{name}");
         }
+    }
+
+    #[test]
+    fn the_language_is_kept_by_its_name() {
+        let dir = folder("language");
+        assert_eq!(load(&dir).language, 0, "the one of Windows");
+        for (language, name) in lang::NAMES.into_iter().enumerate() {
+            let all = Settings { language, theme: themes::find("Claro").unwrap(), ..Default::default() };
+            save(&dir, all).unwrap();
+            let text = std::fs::read_to_string(dir.join("metal.json")).unwrap();
+            // The rest is written the same in all of them
+            assert!(text.contains(&format!("\"{name}\"")) && text.contains("\"Claro\""), "{text}");
+            assert_eq!(load(&dir), all);
+        }
+        std::fs::write(dir.join("metal.json"), "{\"language\": \"klingon\"}").unwrap();
+        assert_eq!(load(&dir).language, 0);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn no_two_colors_have_the_same_name() {
+        let two = |all: Vec<Tr>| {
+            let names = |of: fn(Tr) -> &'static str| all.iter().map(|t| of(*t)).collect::<std::collections::HashSet<_>>().len();
+            assert_eq!((names(|t| t.0), names(|t| t.1)), (all.len(), all.len()));
+        };
+        two(COLORS.iter().map(|c| c.0).collect());
+        two(BARS.iter().map(|c| c.0).collect());
+        two(themes::THEMES.iter().map(|t| t.name).collect());
     }
 }

@@ -1,5 +1,6 @@
 //! YouTube in the spotlight: `/yt lofi` lists the videos, the pictures come in one by one and Enter
 //! plays in mpv. Everything slow runs in other threads.
+use crate::lang::tr;
 use crate::look::*;
 use crate::{folder, home, local, sys};
 use rune::{El, Image, ImageCache, SurfaceFit, Waker, el};
@@ -26,7 +27,7 @@ pub struct Video {
     pub id: String,
     pub title: String,
     pub about: String,
-    pub length: String, // "3:21", or "ao vivo"
+    pub length: String, // "3:21", or tr("ao vivo", "live")
 }
 
 #[derive(Default)]
@@ -183,7 +184,7 @@ pub fn pictures(folder: &str, files: &[(String, String)], wanted: impl Fn() -> b
         return;
     }
     let mut curl = curl();
-    curl.args(["--fail", "--parallel", "--parallel-max", "8", "--max-time", "15", "-w", "%{filename_effective}\\n"]);
+    curl.args(["--fail", "-g", "-L", "--proto", "=http,https", "--parallel", "--parallel-max", "8", "--max-time", "15", "-w", "%{filename_effective}\\n"]);
     for (name, address) in files {
         curl.arg("-o").arg(dir.join(name)).arg(address);
     }
@@ -207,7 +208,7 @@ pub fn pictures(folder: &str, files: &[(String, String)], wanted: impl Fn() -> b
 }
 
 /// Windows' own
-fn curl() -> Command {
+pub fn curl() -> Command {
     let mut c = quiet(PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32\\curl.exe"));
     c.arg("-s");
     c
@@ -215,7 +216,7 @@ fn curl() -> Command {
 
 /// The same question YouTube's page asks. None without an answer
 fn ask(query: &str) -> Option<Vec<Video>> {
-    let client = serde_json::json!({ "clientName": "WEB", "clientVersion": "2.20241201.00.00", "hl": "pt", "gl": "BR" });
+    let client = serde_json::json!({ "clientName": "WEB", "clientVersion": "2.20241201.00.00", "hl": tr("pt", "en"), "gl": tr("BR", "US") });
     // The last one is YouTube's filter for videos only: no channels or playlists
     let body = serde_json::json!({ "context": { "client": client }, "query": query, "params": "EgIQAQ==" });
     let mut child = curl()
@@ -247,9 +248,12 @@ fn collect(v: &Value, out: &mut Vec<Video>) {
 }
 
 /// The id goes into addresses and file names, so it has to look like one
+pub fn is_id(id: &str) -> bool {
+    id.len() == 11 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
 fn add(v: Video, out: &mut Vec<Video>) {
-    let is_id = v.id.len() == 11 && v.id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
-    if is_id && !out.iter().any(|o| o.id == v.id) {
+    if is_id(&v.id) && !out.iter().any(|o| o.id == v.id) {
         out.push(v);
     }
 }
@@ -266,7 +270,7 @@ fn read(v: &Value) -> Video {
         id: v["videoId"].as_str().unwrap_or_default().into(),
         title: text("title"),
         about: about.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("  ·  "),
-        length: if length.is_empty() { "ao vivo".into() } else { length },
+        length: if length.is_empty() { tr("ao vivo", "live").into() } else { length },
     }
 }
 
@@ -277,7 +281,7 @@ fn ask_yt_dlp(query: &str) -> Vec<Video> {
     if let Ok(out) = c.stdout(Stdio::piped()).output() {
         for v in out.stdout.split(|b| *b == b'\n').filter_map(|l| serde_json::from_slice::<Value>(l).ok()) {
             let text = |name: &str| v[name].as_str().unwrap_or_default().to_string();
-            let length = v["duration"].as_f64().map_or("ao vivo".into(), |s| clock(s as u64));
+            let length = v["duration"].as_f64().map_or(tr("ao vivo", "live").into(), |s| clock(s as u64));
             add(Video { id: text("id"), title: text("title"), about: text("channel"), length }, &mut videos);
         }
     }
@@ -301,7 +305,7 @@ pub fn play(v: &Video) {
     if REFUSED.lock().unwrap().is_some_and(|at| at.elapsed() < REST) {
         return sys::open(address, "");
     }
-    let mut mpv = mpv(&v.title, &address);
+    let mut mpv = mpv(&v.title, &[], &address);
     std::thread::spawn(move || {
         // Until the video ends, or right away if it could not start
         if let Some(refused) = failure(mpv.output()) {
@@ -328,12 +332,13 @@ fn conf() -> PathBuf {
     // Written once, and then it is the user's
     if !mine.exists() {
         let _ = std::fs::create_dir_all(local());
-        let _ = std::fs::write(&mine, include_str!("mpv.conf"));
+        let _ = std::fs::write(&mine, include_str!("mpv.conf").replace("slang=pt-BR,pt,en", tr("slang=pt-BR,pt,en", "slang=en")));
     }
     mine
 }
 
-fn mpv(title: &str, address: &str) -> Command {
+/// `more` are other options of mpv
+pub fn mpv(title: &str, more: &[String], address: &str) -> Command {
     let tools = home().join("tools");
     // mpv asks yt-dlp for the video
     let mut path = tools.join("bin").into_os_string();
@@ -344,13 +349,14 @@ fn mpv(title: &str, address: &str) -> Command {
         .arg("--no-config")
         .arg(format!("--include={}", conf().display()))
         .arg(format!("--force-media-title={title}"))
+        .args(more)
         .args(["--msg-level=all=error", "--", address])
         .stdout(Stdio::piped()).stderr(Stdio::piped());
     c
 }
 
 /// None if it played. Or else whether it was YouTube asking to sign in, that happens with any video
-fn failure(end: std::io::Result<std::process::Output>) -> Option<bool> {
+pub fn failure(end: std::io::Result<std::process::Output>) -> Option<bool> {
     let Ok(out) = end else { return Some(false) };
     let said = [out.stdout, out.stderr].map(|t| String::from_utf8_lossy(&t).into_owned()).concat();
     // 2 is "could not play". Another number is mpv being closed from outside, and that was on purpose
@@ -395,7 +401,7 @@ mod tests {
     #[test]
     #[ignore]
     fn knows_when_mpv_could_not_play() {
-        let mut c = mpv("a", r"C:\not there.mp4");
+        let mut c = mpv("a", &[], r"C:\not there.mp4");
         assert_eq!(failure(c.arg("--force-window=no").output()), Some(false));
         assert_eq!(failure(Command::new(r"C:\not there.exe").output()), Some(false));
         // What it said when YouTube refused

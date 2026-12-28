@@ -7,14 +7,20 @@
 //!
 //! Debug builds also draw it without opening windows: `metal --window bar-0 --snap bar.png`, and
 //! `metal --tiles out.txt` moves windows of its own around for some seconds, `metal --dock` shows only the dock for some seconds, beside a Metal that is in use, and
-//! `metal --game out.txt` opens a window like the one of a game, and tells whether everything went out of its way
+//! `metal --game out.txt` opens a window like the one of a game, and tells whether everything went out of its way.
+//! `metal --shot out.png` draws the frozen screen of a screenshot over a made-up picture (`shot.rs`)
 #![windows_subsystem = "windows"]
 
+// Before the others, for its `tr!`
+#[macro_use]
+mod lang;
 mod bar;
 mod bunny;
 mod calc;
 mod care;
+mod clip;
 mod colors;
+mod convert;
 mod corners;
 mod dock;
 mod fonts;
@@ -30,36 +36,49 @@ mod keys;
 mod live;
 mod logo;
 mod look;
+mod lyrics;
 mod media;
 mod menu;
 mod metal;
 mod mixer;
 mod net;
+mod nvim;
 mod open;
 mod panel;
 mod pet;
 mod pins;
 mod place;
+mod privacy;
+mod procs;
 mod quality;
 mod quick;
 mod radios;
+mod rates;
 mod tile;
 mod tiler;
 #[allow(unsafe_op_in_unsafe_fn, clippy::all)]
 mod search;
 mod settings;
 mod shortcuts;
+mod shot;
 mod sp;
 mod spot;
+mod still;
+mod stremio;
 mod sys;
+mod system;
 mod taskbar;
+mod tasks;
 mod themes;
 mod timer;
 mod toasts;
 mod tree;
+mod update;
+mod verses;
 mod wm;
 mod worker;
 mod yt;
+mod zones;
 
 /// What the search hands over to be drawn
 mod render {
@@ -112,6 +131,7 @@ pub fn folder() -> PathBuf {
 }
 
 pub fn quit() {
+    stremio::stop();
     // The guard gives the taskbar back
     std::process::exit(0);
 }
@@ -120,6 +140,9 @@ fn load_icon(key: &str) -> Option<Pixels> {
     if let Some(key) = key.strip_prefix("tile:") {
         // The number before the bar only makes it another key
         return tile::load(key.split_once('|').map_or(key, |k| k.1));
+    }
+    if let Some(key) = key.strip_prefix("ring:") {
+        return tile::ring(key);
     }
     let mut i = search::load_icon(key, 64)?;
     // Rune wants RGBA, not multiplied by alpha
@@ -200,12 +223,19 @@ fn main() {
             return tiler::rescue();
         }
         Some("--quit") => return leave(),
+        // The Start menu opens Neovim by here
+        Some("--nvim") => return nvim::open(None),
         #[cfg(debug_assertions)]
         Some("--game") => game::wait(),
         #[cfg(debug_assertions)]
         Some("--a-game") => return game::pretend(&args[2..]),
+        #[cfg(debug_assertions)]
+        Some("--shot") => return shot::draw_to(&args[2..]),
+        // The installer uses it when metal is removed
+        Some("--unmute") => return privacy::give_back(),
         Some("--restore") => {
             taskbar::show(0);
+            privacy::give_back();
             toasts::restore();
             return tiler::rescue();
         }
@@ -215,6 +245,10 @@ fn main() {
     }
     let live = args.len() == 1;
     if live && !is_first() {
+        return;
+    }
+    // Before the taskbar goes away: a new version opens in place of this one
+    if live && update::opening() {
         return;
     }
     if live {
@@ -267,6 +301,8 @@ fn trial() -> bool {
 
 fn start(hub: &Arc<hub::Hub>, index: &worker::SharedIndex, focus: &Arc<frames::Focus>, displays: &[Display]) {
     pet::keep();
+    privacy::run(hub.clone());
+    keys::renew();
     let (dirty, events) = std::sync::mpsc::channel();
     taskbar::hide();
     taskbar::run(dirty.clone());
@@ -288,6 +324,7 @@ fn start(hub: &Arc<hub::Hub>, index: &worker::SharedIndex, focus: &Arc<frames::F
         corners::restyle();
         place::changed();
         tiler::restyle();
+        clip::follow();
     });
     hub.load_icons(load_icon);
     worker::run(hub.clone(), index.clone(), dirty, events);
@@ -329,13 +366,26 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("coelho-dorme", |s| care::pretend(s, |p| (p.asleep, p.energy) = (true, 0.4))),
             #[cfg(debug_assertions)]
             ("coelho-jogo", |s| { care::pretend(s, |p| p.best = 210); s.care.game = Some(hop::pretend()) }),
+            #[cfg(debug_assertions)]
+            ("privacidade", |s| { s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, false, true) }),
+            #[cfg(debug_assertions)]
+            ("privacidade-mudo", |s| { s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, false) }),
+            #[cfg(debug_assertions)]
+            ("privacidade-claro", |s| { settings::change(|s| s.theme = themes::find("Claro").unwrap()); s.kind = panel::Kind::Privacy; privacy::pretend(&s.hub, true, true) }),
+            #[cfg(debug_assertions)]
+            ("processos", |s| tasks::pretend(s, tasks::By::Cpu)),
+            #[cfg(debug_assertions)]
+            ("processos-memoria", |s| tasks::pretend(s, tasks::By::Memory)),
             ("energia", |s| s.kind = panel::Kind::Power),
             ("config", |s| s.kind = panel::Kind::Settings),
             ("dock", |s| { s.kind = panel::Kind::Settings; s.picked = panel::DOCK }),
             ("fonte", |s| { s.kind = panel::Kind::Settings; s.picked = panel::FONT }),
             ("atalhos", |s| { s.kind = panel::Kind::Settings; s.picked = panel::KEYS }),
             ("spotify", |s| { s.kind = panel::Kind::Settings; s.picked = panel::SPOTIFY }),
+            ("janelas", |s| { s.kind = panel::Kind::Settings; s.picked = panel::WINDOWS }),
             ("geral", |s| { s.kind = panel::Kind::Settings; s.picked = panel::GENERAL }),
+            #[cfg(debug_assertions)]
+            ("atualizar", |s| { s.kind = panel::Kind::Settings; s.picked = panel::UPDATE; update::set(update::State::Ready(update::pretend())) }),
             #[cfg(debug_assertions)]
             ("algodao", |s| { s.kind = panel::Kind::Settings; settings::change(|s| (s.theme, s.bar) = (10, 0xff8fc7)) }),
             ("frosted", |s| { s.kind = panel::Kind::Settings; settings::change(|s| s.theme = 1) }),
@@ -350,7 +400,7 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
         .init({
             let (me, sp) = (panel.clone(), spotify.clone());
             move || panel::Panel {
-                hub: h, mixer: Default::default(), sp, key: rune::SecretInput::empty(), keys: Default::default(), care: Default::default(), copied: false, flow: f, me: Some(me), kind: Default::default(), picked: 0, first: 0, sure: false,
+                hub: h, mixer: Default::default(), sp, key: rune::SecretInput::empty(), keys: Default::default(), care: Default::default(), tasks: Default::default(), copied: false, flow: f, me: Some(me), kind: Default::default(), picked: 0, first: 0, sure: false,
                 can_hibernate: false, closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })
@@ -383,6 +433,10 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             ("comandos", |s| { s.query = TextEdit::new("/"); s.query.focused = true; spot::refresh(s) }),
             ("conta", |s| { s.query = TextEdit::new("200+10%"); s.query.focused = true; spot::refresh(s) }),
             #[cfg(debug_assertions)]
+            ("conversao", |s| { s.rates.pretend(false); s.query = TextEdit::new("50 usd em brl"); s.query.focused = true; spot::refresh(s) }),
+            #[cfg(debug_assertions)]
+            ("conversao-dados", |s| { s.query = TextEdit::new("1,5 gb em mb"); s.query.focused = true; spot::refresh(s) }),
+            #[cfg(debug_assertions)]
             ("youtube", |s| { s.query = TextEdit::new("/yt lofi"); s.query.focused = true; s.yt.search_now("lofi"); spot::refresh(s) }),
             #[cfg(debug_assertions)]
             ("spotify", |s| {
@@ -393,18 +447,49 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             }),
             #[cfg(debug_assertions)]
             ("conectar", |s| { s.query = TextEdit::new("/sp tim maia"); s.query.focused = true; s.sp.pretend("tim maia", sp::Login::Out, vec![]) }),
+            #[cfg(debug_assertions)]
+            ("stremio", |s| { s.query = TextEdit::new("/stremio game of thrones"); s.query.focused = true; s.stremio.search_now("game of thrones", 0) }),
+            #[cfg(debug_assertions)]
+            ("stremio-inicio", |s| { s.query = TextEdit::new("/stremio "); s.query.focused = true; s.stremio.search_now("", 0) }),
+            #[cfg(debug_assertions)]
+            ("stremio-episodios", |s| { s.query = TextEdit::new("/stremio game of thrones"); s.query.focused = true; s.stremio.search_now("game of thrones", 2) }),
+            #[cfg(debug_assertions)]
+            ("stremio-fontes", |s| { s.query = TextEdit::new("/stremio the matrix"); s.query.focused = true; s.stremio.search_now("the matrix", 1) }),
+            #[cfg(debug_assertions)]
+            ("stremio-addons", |s| { s.query = TextEdit::new("/stremio addons"); s.query.focused = true; s.stremio.search_now("addons", 0) }),
+            #[cfg(debug_assertions)]
+            ("processos", |s| { s.query = TextEdit::new("/processos o"); s.query.focused = true; s.tasks.pretend(tasks::By::Cpu, "o") }),
+            ("sistema", |s| {
+                *s.index.write().unwrap() = Arc::new(search::Index { settings: system::load(), ..Default::default() });
+                s.query = TextEdit::new("gerenciador");
+                s.query.focused = true;
+                spot::refresh(s)
+            }),
+            #[cfg(debug_assertions)]
+            ("copiar", |s| { s.clip.all.pretend(); s.query.focused = true; spot::history(s, true) }),
+            ("nvim", |s| {
+                let project = |name: &str| search::Item { name: name.into(), folded: search::fold(name), action: search::Action::Nvim(Some(home().join(name))), folder: true, exe: String::new() };
+                *s.index.write().unwrap() = Arc::new(search::Index { projects: vec![project("metal"), project("dotfiles"), project("loja")], ..Default::default() });
+                s.query = TextEdit::new("/nvim ");
+                s.query.focused = true;
+                spot::refresh(s)
+            }),
             ("busca", |s| { s.query = TextEdit::new("e"); s.query.focused = true; spot::refresh(s) }),
         ],
         ..AppSpec::without_init("Metal spotlight", spot::SIZE, spot::view)
     };
     let app = App::new(spec).windowless();
     let me = app.handle();
+    let copies = Arc::new(clip::Copies::default());
+    if std::env::args().len() == 1 {
+        clip::run(copies.clone(), index.clone());
+    }
     let (h, i, f, l) = (hub.clone(), index, flow.clone(), live.clone());
     let app = app
         .init({
             let (me, panel) = (me.clone(), panel.clone());
             move || spot::Spot {
-                hub: h, index: i, yt: Default::default(), sp: spotify, live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], picked: 0,
+                hub: h, index: i, yt: Default::default(), sp: spotify, stremio: Default::default(), tasks: Default::default(), rates: Arc::new(rates::Rates::kept_in(local().join("rates.json"))), live: l, flow: f, me: Some(me), panel: Some(panel), query: TextEdit::new(""), found: vec![], commands: vec![], clip: clip::Clip::new(copies), picked: 0,
                 sure: false, usage: spot::load_usage(), closed: Instant::now() - Duration::from_secs(1), seen: 0, entrance: None,
             }
         })
@@ -439,6 +524,14 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
             scenes: &[
                 #[cfg(debug_assertions)]
                 ("coelho", bar::neglect),
+                #[cfg(debug_assertions)]
+                ("atualizar", bar::outdate),
+                #[cfg(debug_assertions)]
+                ("privacidade", |s| bar::watched(s, false)),
+                #[cfg(debug_assertions)]
+                ("privacidade-mudo", |s| bar::watched(s, true)),
+                #[cfg(debug_assertions)]
+                ("privacidade-claro", |s| { settings::change(|s| (s.theme, s.bar) = (themes::find("Claro").unwrap(), settings::OF_THEME)); bar::watched(s, true) }),
                 #[cfg(debug_assertions)]
                 ("notebook", bar::pretend), ("balanco", |s| s.logo.swing(-0.2)), ("balanco-volta", |s| s.logo.swing(-0.6)),
             ],
@@ -520,6 +613,12 @@ fn windows(hub: Arc<hub::Hub>, live: Arc<live::Live>, index: worker::SharedIndex
                 #[cfg(debug_assertions)]
                 ("timer", |s| { island::pretend(s, false, true, None); s.open = true }),
                 #[cfg(debug_assertions)]
+                ("letra", |s| verses::pretend(s, verses::sample(true), 55)),
+                #[cfg(debug_assertions)]
+                ("letra-sem-tempo", |s| verses::pretend(s, verses::sample(false), 55)),
+                #[cfg(debug_assertions)]
+                ("letra-nenhuma", |s| verses::pretend(s, lyrics::Words::Missing, 55)),
+                #[cfg(debug_assertions)]
                 ("tocando", |s| island::pretend(s, true, true, None)),
                 #[cfg(debug_assertions)]
                 ("so-musica", |s| island::pretend(s, true, false, None)),
@@ -580,6 +679,7 @@ fn notices(hub: &Arc<hub::Hub>, displays: &[Display]) -> Option<rune::AnyWindowS
     let (feed, flow) = (Arc::new(toasts::Feed::default()), metal::Flow::default());
     if std::env::args().len() == 1 {
         toasts::run(feed.clone());
+        shot::run(feed.clone());
     }
     // `metal --toasts`: some of them for a moment, beside a Metal that is in use
     #[cfg(debug_assertions)]
@@ -600,6 +700,8 @@ fn notices(hub: &Arc<hub::Hub>, displays: &[Display]) -> Option<rune::AnyWindowS
         scenes: &[
             #[cfg(debug_assertions)]
             ("cheia", |s| toasts::pretend(&s.feed)),
+            #[cfg(debug_assertions)]
+            ("foto", |s| shot::pretend(&s.feed)),
         ],
         ..AppSpec::without_init("Metal toasts", toasts::SIZE, toasts::view)
     };
@@ -627,10 +729,10 @@ fn demo() -> hub::Snap {
         net: crate::net::Net { level: crate::net::Level::Internet, name: "Ethernet".into(), speed: 1_000_000_000, ip: "192.168.0.10".into(), router: "192.168.0.1".into(), ..Default::default() },
         quality: Some(quality::Quality { wait: 23, shake: 1, lost: 0 }),
         volume: Some((40, false)), battery: None,
-        date: "qui 24 dez".into(), time: "15:42".into(), focused: 3,
+        date: lang::date((4, 24, 12)), time: "15:42".into(), focused: 3,
         wm: Some(Wm { workspaces: vec![space("1", false, false), space("2", true, true), space("3", false, false)], ..Default::default() }),
         windows: vec![Window { handle: 3, title: "nvim ~/metal/src/main.rs".into(), app_id: String::new(), exe: r"C:\t\Terminal.exe".into() }],
-        settings: Default::default(), pet: Default::default(),
+        settings: Default::default(), update: None, pet: Default::default(), privacy: Default::default(),
         dock: vec![app("Comet", true, &[1, 2]), app("Explorer", true, &[]), app("Terminal", false, &[3]), app("Claude", false, &[4])],
         island: 0.0, taskbar: false, trash: true, recent: vec![3, 1, 2, 4],
     }

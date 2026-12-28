@@ -1,5 +1,6 @@
 //! The home of the bunny, in the panel under the bar: its room, how it is, what can be done for it, and
 //! the game (`hop.rs`). While this is open it is here, and not in the bar.
+use crate::lang::{Tr, tr};
 use crate::bunny::Bunny;
 use crate::hop::{self, Game, Stage};
 use crate::look::*;
@@ -258,7 +259,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 fn rename(s: &mut Panel, tx: &mut Tx) {
-    let mut name = TextEdit::new(pet::now().name);
+    let mut name = TextEdit::new(pet::now().called());
     name.focused = true;
     let end = name.text.len();
     name.set_selection(0, end);
@@ -269,17 +270,17 @@ fn rename(s: &mut Panel, tx: &mut Tx) {
 fn top(s: &Panel, p: &Pet) -> El {
     let name = match &s.care.name {
         Some(edit) => row().w(0.0).grow(1.0).h(26.0).px(8.0).center_y().radius(radius() * 0.4).border(1.0, line()).fill(raised())
-            .child(text_input(edit, sized(STRONG)).key("pet-name").label("Nome").single_line().w_full().color(ink()).caret_color(accent())
+            .child(text_input(edit, sized(STRONG)).key("pet-name").label(tr("Nome", "Name")).single_line().w_full().color(ink()).caret_color(accent())
                 .on_edit(|s: &mut Panel| s.care.name.get_or_insert_with(|| TextEdit::new("")))
                 // By itself it would only lose the focus
                 .on_input_key(|s: &mut Panel, ev: &KeyEvent, _: &mut Tx| ev.key == Key::Escape && s.care.name.take().is_some())
                 .on_submit(save_name)),
-        None => row().w(0.0).grow(1.0).h(26.0).child(row().key("pet-rename").role("button").label("Mudar o nome").h(26.0).px(8.0).center_y().radius(radius() * 0.4).hover_fill(raised())
-            .on_press(rename).child(t(p.name.clone(), STRONG, ink()))),
+        None => row().w(0.0).grow(1.0).h(26.0).child(row().key("pet-rename").role("button").label(tr("Mudar o nome", "Rename")).h(26.0).px(8.0).center_y().radius(radius() * 0.4).hover_fill(raised())
+            .on_press(rename).child(t(p.called(), STRONG, ink()))),
     };
     // How much care it had, of what it takes to grow
     let next = AGES.get(p.age() + 1).map_or(String::new(), |a| format!(" {}/{}", p.care, a.1));
-    row().w_full().h(26.0).gap(10.0).center_y().child(at_once(name)).child(t(format!("{}{next} · dia {}", AGES[p.age()].0, p.day()), SMALL, faint()))
+    row().w_full().h(26.0).gap(10.0).center_y().child(at_once(name)).child(t(tr!("{}{next} · dia {}", "{}{next} · day {}", AGES[p.age()].0.now(), p.day()), SMALL, faint()))
 }
 
 /// What is on the floor, with its middle at `x`. In the bar it is a button too
@@ -305,12 +306,12 @@ fn room(s: &Panel, p: &Pet, still: bool) -> El {
     let mut out = at_once(el().key("room")).w_full().h(high).radius(radius() * 0.6).clip_rounded(radius() * 0.6).border(1.0, line()).fill(panel());
     if let Some(g) = &s.care.game {
         // Down, and not when it is let go: a game can't wait
-        out = out.role("button").label("Pular").on_pressing_change(|s: &mut Panel, on, tx| if on { jump(s, tx) }).on_press(|_: &mut Panel| {}).child(g.view(p.age()));
+        out = out.role("button").label(tr("Pular", "Jump")).on_pressing_change(|s: &mut Panel, on, tx| if on { jump(s, tx) }).on_press(|_: &mut Panel| {}).child(g.view(p.age()));
         let words = |text: String, about: String| col().w_full().absolute(0.0, 38.0).center().gap(6.0).child(t(text, STRONG, ink())).child(t(about, SMALL, muted()));
         return match g.stage {
-            Stage::Ready => out.child(words("Pule os metais, pegue as cenouras".into(), "espaço, ↑ ou clique".into())),
-            Stage::Over if g.record => out.child(words(format!("Novo recorde: {}!", g.score()), "espaço joga de novo".into())),
-            Stage::Over => out.child(words(format!("Fez {}", g.score()), "espaço joga de novo".into())),
+            Stage::Ready => out.child(words(tr("Pule os metais, pegue as cenouras", "Jump over the metal, grab the carrots").into(), tr("espaço, ↑ ou clique", "space, ↑ or click").into())),
+            Stage::Over if g.record => out.child(words(tr!("Novo recorde: {}!", "New record: {}!", g.score()), tr("espaço joga de novo", "space plays again").into())),
+            Stage::Over => out.child(words(tr!("Fez {}", "Score: {}", g.score()), tr("espaço joga de novo", "space plays again").into())),
             Stage::Running => out,
         };
     }
@@ -321,7 +322,7 @@ fn room(s: &Panel, p: &Pet, still: bool) -> El {
     }
     // Under it, as it may walk over them
     let step = high - FLOOR - 4.0;
-    out = out.child(el().key("pet").role("button").label(format!("Fazer carinho em {}", p.name)).absolute(0.0, ground).size(wide, TALL)
+    out = out.child(el().key("pet").role("button").label(tr!("Fazer carinho em {}", "Pet {}", p.called())).absolute(0.0, ground).size(wide, TALL)
         .on_pointer_move_local(|s: &mut Panel, e: PointerEvent, tx: &mut Tx| s.care.bunny.call(e.x, tx.clock()))
         .on_press(|s: &mut Panel, tx: &mut Tx| {
             pet::change(Pet::stroke);
@@ -331,7 +332,7 @@ fn room(s: &Panel, p: &Pet, still: bool) -> El {
         })
         .child(s.care.bunny.view(still)));
     for &at in &p.mess {
-        out = out.child(pops(el().key(format!("mess-{at}")).role("button").label("Limpar").absolute(place(at, wide) - 14.0, step - 22.0).size(28.0, 28.0).center().press_scale(0.8)
+        out = out.child(pops(el().key(format!("mess-{at}")).role("button").label(tr("Limpar", "Clean up")).absolute(place(at, wide) - 14.0, step - 22.0).size(28.0, 28.0).center().press_scale(0.8)
             .on_press(move |s: &mut Panel, tx: &mut Tx| {
                 pet::change(|p| p.sweep(at));
                 s.hub.restyle();
@@ -349,24 +350,24 @@ fn room(s: &Panel, p: &Pet, still: bool) -> El {
 }
 
 /// Too little changes its color, like in the rings of the bar
-fn state(name: &'static str, share: f32) -> El {
+fn state(name: Tr, share: f32) -> El {
     let low = share < LOW;
     let bar = row().w_full().h(4.0).radius(2.0).fill(line())
         .child(el().h(4.0).w(0.0).grow(share.max(0.0001)).radius(2.0).fill(if low { accent() } else { ink() })).child(el().h(4.0).w(0.0).grow((1.0 - share).max(0.0001)));
-    col().key(format!("state-{name}")).w(0.0).grow(1.0).gap(6.0)
-        .child(row().w_full().child(t(name, SMALL, if low { ink() } else { muted() }).grow(1.0)).child(t(format!("{:.0}%", share * 100.0), SMALL, if low { accent() } else { faint() })))
+    col().key(format!("state-{}", name.0)).w(0.0).grow(1.0).gap(6.0)
+        .child(row().w_full().child(t(name.now(), SMALL, if low { ink() } else { muted() }).grow(1.0)).child(t(format!("{:.0}%", share * 100.0), SMALL, if low { accent() } else { faint() })))
         .child(bar)
 }
 
 fn does(s: &Panel, p: &Pet, i: usize) -> El {
     let what = DOES[i];
     let (sign, name): (&'static Icon, String) = match what {
-        Do::Hay => (&HAY, "Feno".into()),
-        Do::Carrot => (&CARROT, format!("Cenoura {}", p.carrots)),
-        Do::Bath => (&DROP, "Banho".into()),
-        Do::Bed => (&MOON, if p.asleep { "Acordar" } else { "Dormir" }.into()),
-        Do::Cure => (&CURE, "Remédio".into()),
-        Do::Play => (&BALL, "Jogar".into()),
+        Do::Hay => (&HAY, tr("Feno", "Hay").into()),
+        Do::Carrot => (&CARROT, tr!("Cenoura {}", "Carrot {}", p.carrots)),
+        Do::Bath => (&DROP, tr("Banho", "Bath").into()),
+        Do::Bed => (&MOON, if p.asleep { tr("Acordar", "Wake up") } else { tr("Dormir", "Sleep") }.into()),
+        Do::Cure => (&CURE, tr("Remédio", "Medicine").into()),
+        Do::Play => (&BALL, tr("Jogar", "Play").into()),
     };
     let fits = match what {
         Do::Hay => p.can_eat(Food::Hay).is_ok(),
@@ -392,13 +393,13 @@ pub fn view(s: &Panel, still: bool) -> El {
     if let Some(g) = &s.care.game {
         let count = row().gap(6.0).center_y().child(icon(&CARROT, 14.0).color(carrot())).child(t(g.carrots.to_string(), STRONG, ink()));
         return out.child(row().key("game-bar").w_full().h(28.0).gap(14.0).center_y().instant_changes()
-            .child(t(g.score().to_string(), STRONG, ink()).min_w(34.0)).child(count).child(t(format!("recorde {}", p.best), SMALL, faint()).grow(1.0))
-            .child(button("game-home", "Voltar", false, home)));
+            .child(t(g.score().to_string(), STRONG, ink()).min_w(34.0)).child(count).child(t(tr!("recorde {}", "best {}", p.best), SMALL, faint()).grow(1.0))
+            .child(button("game-home", tr("Voltar", "Back"), false, home)));
     }
     let says = s.care.said.map_or(p.says(), |w| w.0);
     out = out.child(row().w_full().h(18.0).center().child(t(says, BODY, if s.care.said.is_some() { accent() } else { muted() })));
     let two = |a: El, b: El| row().w_full().gap(18.0).child(a).child(b);
-    out = out.child(col().w_full().px(4.0).gap(12.0).child(two(state("Barriga", p.food), state("Alegria", p.joy))).child(two(state("Energia", p.energy), state("Limpeza", p.clean))));
+    out = out.child(col().w_full().px(4.0).gap(12.0).child(two(state(Tr("Barriga", "Tummy"), p.food), state(Tr("Alegria", "Joy"), p.joy))).child(two(state(Tr("Energia", "Energy"), p.energy), state(Tr("Limpeza", "Clean"), p.clean))));
     let line = |first: usize| row().w_full().gap(8.0).children((first..first + WIDE).map(|i| does(s, &p, i)).collect::<Vec<_>>());
     out.child(col().w_full().gap(8.0).child(line(0)).child(line(WIDE)))
 }

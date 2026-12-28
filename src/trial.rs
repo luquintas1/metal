@@ -274,7 +274,7 @@ pub fn run(out: &str, now: bool) {
         tell(Do::Toggle(State::Max));
         log.see("maximiza nele", || zoomed(a) && t.all.has(inner(a).middle()));
         tell(Do::Toggle(State::Max));
-        log.see("os do primeiro não mudam", || is(b, Rect { x: area.x, w: area.w, ..rb })() && is(c, Rect { x: area.x, w: area.w, ..rc })());
+        log.see("no primeiro, as duas dividem a tela", || is(b, ra)() && is(c, Rect { y: area.y, h: area.h, ..rc })());
     }
 
     let press = |k: VIRTUAL_KEY, up: bool| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: k, dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) }, ..Default::default() } } };

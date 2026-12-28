@@ -4,12 +4,14 @@
 //!
 //! Its window has always the size of the open one, as changing it in each frame would shake. What
 //! is not the island is cut out of the window (`fit`), so the clicks there go to what is below.
+use crate::lang::{self, tr};
 use crate::hub::{Hub, Snap};
 use crate::live::{Live, Notice, State};
 use crate::look::*;
 use crate::media::{Order, Track};
 use crate::metal::{Flow, rippled};
 use crate::timer::{self, Timer};
+use crate::verses::{self, Verses};
 use crate::{dock, frost, panel, sys};
 use rune::{Cx, El, Icon, SurfaceFit, Tx, Waker, WheelEvent, WindowHandle, col, el, icon, row};
 use std::sync::{Arc, OnceLock};
@@ -17,8 +19,8 @@ use std::time::{Duration, Instant};
 
 /// Open, with the part that is over the bar
 pub const OPEN: (f32, f32) = (572.0, BAR + 226.0);
-/// Of the window: the music needs more to the sides than the open one
-pub const WINDOW: (f32, f32) = (SONG, OPEN.1);
+/// Of the window: the music needs more to the sides than the open one, and its lyrics more below
+pub const WINDOW: (f32, f32) = (SONG, OPEN.1 + verses::TALL);
 /// Closed: only the clock, with the music or the timer, and with news
 const CLOCK: f32 = 208.0;
 /// With a timer
@@ -57,6 +59,9 @@ pub struct Island {
     pub month: i32,
     /// Where the slider of the music is while it is dragged
     pub seek: Option<f32>,
+    pub verses: Verses,
+    /// The seconds that were drawn, of the music and of the timer
+    pub seconds: (u64, u64),
 }
 
 impl Island {
@@ -64,14 +69,14 @@ impl Island {
         let snap = hub.snap();
         Island {
             now: live.state(), hub, live, flow, window: Default::default(), scale, screen: (screen as f64 / scale) as f32, snap, seen: (0, 0), inside: false, open: false,
-            due: None, settled: Some(0.0), month: 0, seek: None,
+            due: None, settled: Some(0.0), month: 0, seek: None, verses: Verses::default(), seconds: (0, 0),
         }
     }
 
     fn size(&self) -> (f32, f32) {
         match (self.snap.settings.island, self.open) {
             (false, _) => (0.0, 0.0),
-            (_, true) => OPEN,
+            (_, true) => (OPEN.0, OPEN.1 + self.verses.tall),
             _ => (width(&self.now), BAR),
         }
     }
@@ -94,6 +99,7 @@ pub fn width(s: &State) -> f32 {
 
 pub fn setup(s: &mut Island, waker: Waker) {
     s.live.listen(waker.clone());
+    s.live.lyrics.listen(waker.clone());
     s.hub.listen(waker);
 }
 
@@ -151,6 +157,7 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
         draw |= (&old.date, &old.time, old.settings) != (&s.snap.date, &s.snap.time, s.snap.settings);
     }
     s.seen = seen;
+    let verse = verses::poll(s, clock, tx);
 
     let size = s.size();
     if size != before {
@@ -162,7 +169,7 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
         s.settled = Some(clock + SETTLE);
     } else {
         // Only numbers, that would keep the graphics card awake
-        tx.instant();
+        if verse { verses::glide(tx) } else { tx.instant() }
         if right(s) != side {
             s.settled = Some(clock);
         }
@@ -174,11 +181,14 @@ pub fn poll(s: &mut Island, clock: f64, tx: &mut Tx) -> bool {
     for due in s.due.into_iter().chain(s.settled) {
         tx.wake_at(due);
     }
-    let count = next_second(s, Instant::now()).filter(|_| s.snap.settings.island);
-    if let Some(wait) = count {
+    let now = Instant::now();
+    if let Some(wait) = next_second(s, now).filter(|_| s.snap.settings.island) {
         tx.wake_after(wait);
+        // It also comes here in each frame of what moves
+        let seconds = (s.playing().map_or(0, |t| t.now(now).as_secs()), s.now.timer.map_or(0, |t| t.left(now).as_secs()));
+        draw |= std::mem::replace(&mut s.seconds, seconds) != seconds;
     }
-    draw || size != before || count.is_some()
+    draw || verse || size != before
 }
 
 fn turn(s: &mut Island, open: bool) {
@@ -234,13 +244,13 @@ fn wings(s: &Island, now: Instant) -> (Option<El>, Option<El>) {
     let words = |text: String, color| t_(text, BODY, color).min_w(0.0).truncate();
     match (notice, &s.now.track) {
         (Some(Notice::Volume(volume, muted)), _) => {
-            let value = if muted { "mudo".into() } else { format!("{volume}%") };
+            let value = if muted { tr("mudo", "muted").into() } else { format!("{volume}%") };
             let fill = el().fill(if muted { faint() } else { accent() });
             let left = row().gap(8.0).child(t_("vol", BODY, faint())).child(t_(value, BODY, ink()));
             return (Some(left), Some(level(96.0, volume as f32 / 100.0, fill)));
         }
         (Some(Notice::Timer(total)), _) => {
-            let left = row().gap(8.0).center_y().child(icon(&TIMER, 14.0).color(accent())).child(t_("acabou", STRONG, accent()));
+            let left = row().gap(8.0).center_y().child(icon(&TIMER, 14.0).color(accent())).child(t_(tr("acabou", "time's up"), STRONG, accent()));
             return (Some(left), Some(t_(timer::show(total), STRONG, ink())));
         }
         (Some(Notice::Track), Some(track)) => {
@@ -302,18 +312,18 @@ fn go(s: &mut Island) {
 fn player(s: &Island, now: Instant) -> El {
     let out = col().key("player").w(0.0).grow(1.0).min_w(0.0).h_full();
     let Some(track) = &s.now.track else {
-        return out.center().gap(6.0).child(t_("nada tocando", BODY, muted())).child(t_("/yt no spotlight toca um vídeo", SMALL, faint()));
+        return out.center().gap(6.0).child(t_(tr("nada tocando", "nothing playing"), BODY, muted())).child(t_(tr("/yt no spotlight toca um vídeo", "/yt in the spotlight plays a video"), SMALL, faint()));
     };
     let share = s.seek.unwrap_or_else(|| track.share(now));
     let known = !track.length.is_zero();
     let at = if s.seek.is_some() { track.length.mul_f32(share) } else { track.now(now) };
-    let art = el().key("art-button").role("button").label("Ir para o programa").press_scale(0.96).on_press(go).child(picture(track, 78.0, radius() * 0.6));
+    let art = el().key("art-button").role("button").label(tr("Ir para o programa", "Go to the program")).press_scale(0.96).on_press(go).child(picture(track, 78.0, radius() * 0.6));
     let words = col().w(0.0).grow(1.0).min_w(0.0).gap(4.0)
         .child(t_(track.title.clone(), STRONG, ink()).w_full().truncate())
         .child(t_(track.artist.clone(), SMALL, accent()).w_full().truncate());
     let line = if known && track.can_seek {
         let length = track.length;
-        panel::slider("music", "Posição da música", share, !track.playing, el().fill(if track.playing { accent() } else { faint() }), move |s: &mut Island, share, done| {
+        panel::slider("music", tr("Posição da música", "Position in the song"), share, !track.playing, el().fill(if track.playing { accent() } else { faint() }), move |s: &mut Island, share, done| {
             s.seek = (!done).then_some(share);
             if done {
                 s.live.order(Order::Seek(length.mul_f32(share)));
@@ -322,21 +332,21 @@ fn player(s: &Island, now: Instant) -> El {
     } else {
         row().h(20.0).w_full().center_y().child(level(300.0, if known { share } else { 0.0 }, el().fill(accent())).w_full())
     };
-    let end = if known { timer::show_down(track.length) } else { "ao vivo".into() };
-    let play = if track.playing { ("Pausar", &PAUSE) } else { ("Tocar", &PLAY) };
+    let end = if known { timer::show_down(track.length) } else { tr("ao vivo", "live").into() };
+    let play = if track.playing { (tr("Pausar", "Pause"), &PAUSE) } else { (tr("Tocar", "Play"), &PLAY) };
     let keys = row().gap(6.0)
-        .child(button("back", "Anterior", &BACK, 15.0, track.can_back, |s| s.live.order(Order::Back)))
+        .child(button("back", tr("Anterior", "Previous"), &BACK, 15.0, track.can_back, |s| s.live.order(Order::Back)))
         .child(button("play", play.0, play.1, 17.0, true, |s| s.live.order(Order::Toggle)))
-        .child(button("next", "Próxima", &NEXT, 15.0, track.can_next, |s| s.live.order(Order::Next)));
+        .child(button("next", tr("Próxima", "Next"), &NEXT, 15.0, track.can_next, |s| s.live.order(Order::Next)));
     out.justify_between()
-        .child(row().w_full().gap(14.0).center_y().child(art).child(words))
+        .child(row().w_full().gap(14.0).center_y().child(art).child(words).children(verses::button(s)))
         .child(line)
         .child(row().w_full().center_y().child(t_(timer::show_down(at), SMALL, faint()).w(60.0))
             .child(row().w(0.0).grow(1.0).justify_center().child(keys))
             .child(row().w(60.0).justify_end().child(t_(end, SMALL, faint()))))
 }
 
-/// The days of a month in weeks that start on Sunday, with zeros where it has none. `month` counts
+/// The days of a month in weeks that start on Sunday, as in Brazil and in the United States, with zeros where it has none. `month` counts
 /// from January of the year 0
 fn weeks(month: i32) -> Vec<[u32; 7]> {
     let first = days(month);
@@ -356,7 +366,6 @@ fn days(month: i32) -> i32 {
     365 * year + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400) + (153 * month + 2) / 5 - 719_468
 }
 
-const MONTHS: [&str; 12] = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
 const DAY: (f32, f32) = (28.0, 19.0);
 
 fn calendar(s: &Island) -> El {
@@ -366,9 +375,9 @@ fn calendar(s: &Island) -> El {
         el().key(key).role("button").label(name).size(22.0, 20.0).radius(radius() * 0.4).center().hover_fill(raised())
             .on_press(move |s: &mut Island| s.month = (s.month + by).clamp(-1200, 1200)).child(t_(sign, BODY, muted()))
     };
-    let name = format!("{} {}", MONTHS[shown.rem_euclid(12) as usize], shown.div_euclid(12));
+    let name = format!("{} {}", lang::month(shown.rem_euclid(12) as usize), shown.div_euclid(12));
     let title = row().w_full().h(22.0).pl(8.0).center_y()
-        .child(t_(name, STRONG, ink()).grow(1.0)).child(turn("month-back", "Mês anterior", "‹", -1)).child(turn("month-next", "Próximo mês", "›", 1));
+        .child(t_(name, STRONG, ink()).grow(1.0)).child(turn("month-back", tr("Mês anterior", "Previous month"), "‹", -1)).child(turn("month-next", tr("Próximo mês", "Next month"), "›", 1));
     let cell = |text: String, color| el().size(DAY.0, DAY.1).center().child(t_(text, SMALL, color));
     let mut out = col().key("calendar").w(DAY.0 * 7.0).h_full()
         .on_wheel(|s: &mut Island, e: WheelEvent, _: &mut Tx| {
@@ -378,7 +387,7 @@ fn calendar(s: &Island) -> El {
             true
         })
         .child(title)
-        .child(row().children(["d", "s", "t", "q", "q", "s", "s"].map(|d| cell(d.into(), faint()))));
+        .child(row().children(if lang::english() { ["S", "M", "T", "W", "T", "F", "S"] } else { ["d", "s", "t", "q", "q", "s", "s"] }.map(|d| cell(d.into(), faint()))));
     for week in weeks(shown) {
         out = out.child(row().children(week.iter().enumerate().map(|(i, &d)| match d {
             0 => cell(String::new(), faint()),
@@ -397,14 +406,14 @@ fn chip(key: String, name: String, text: String, press: impl Fn(&mut Island) + '
 fn counting(timer: &Timer, now: Instant) -> Vec<El> {
     let (left, runs) = (timer.left(now), timer.ends().is_some());
     let share = 1.0 - left.as_secs_f32() / timer.total.as_secs_f32().max(1.0);
-    let (name, sign) = if runs { ("Pausar o timer", &PAUSE) } else { ("Continuar o timer", &PLAY) };
+    let (name, sign) = if runs { (tr("Pausar o timer", "Pause the timer"), &PAUSE) } else { (tr("Continuar o timer", "Resume the timer"), &PLAY) };
     vec![
         t_(timer::show(left), LARGE, if runs { ink() } else { faint() }).min_w(76.0),
         level(200.0, share, el().fill(if runs { accent() } else { faint() })),
         el().grow(1.0),
         button("timer-toggle", name, sign, 15.0, true, |s| s.live.change(|s| if let Some(t) = &mut s.timer { t.toggle(Instant::now()) })),
-        chip("timer-more".into(), "Mais um minuto".into(), "+1 min".into(), |s| s.live.change(|s| if let Some(t) = &mut s.timer { t.add(Duration::from_secs(60)) })),
-        button("timer-stop", "Parar o timer", &CLOSE, 13.0, true, |s| s.live.start_timer(Duration::ZERO)),
+        chip("timer-more".into(), tr("Mais um minuto", "One more minute").into(), "+1 min".into(), |s| s.live.change(|s| if let Some(t) = &mut s.timer { t.add(Duration::from_secs(60)) })),
+        button("timer-stop", tr("Parar o timer", "Stop the timer"), &CLOSE, 13.0, true, |s| s.live.start_timer(Duration::ZERO)),
     ]
 }
 
@@ -413,7 +422,7 @@ fn timers(s: &Island, now: Instant) -> El {
     match &s.now.timer {
         Some(timer) => out.children(counting(timer, now)),
         None => out.child(t_("timer", BODY, muted()).grow(1.0)).children(PRESETS.map(|m| {
-            chip(format!("timer-{m}"), format!("Timer de {m} minutos"), format!("{m} min"), move |s| s.live.start_timer(Duration::from_secs(m * 60)))
+            chip(format!("timer-{m}"), tr!("Timer de {m} minutos", "{m} minute timer"), format!("{m} min"), move |s| s.live.start_timer(Duration::from_secs(m * 60)))
         })),
     }
 }
@@ -422,8 +431,8 @@ fn timers(s: &Island, now: Instant) -> El {
 fn body(s: &Island, now: Instant) -> El {
     let top = row().w_full().h(162.0).gap(18.0)
         .child(player(s, now)).child(el().w(1.0).h_full().fill(line())).child(calendar(s));
-    col().key("body").absolute(0.0, BAR).size(OPEN.0, OPEN.1 - BAR).pt(12.0).px(18.0)
-        .child(top).child(el().h(5.0)).child(rule()).child(timers(s, now))
+    col().key("body").absolute(0.0, BAR).size(OPEN.0, s.size().1 - BAR).pt(12.0).px(18.0)
+        .child(top).child(el().h(5.0)).child(rule()).child(timers(s, now)).children(verses::view(s))
 }
 
 pub fn view(s: &Island, _: &mut Cx<Island>) -> El {
@@ -455,22 +464,22 @@ pub fn view(s: &Island, _: &mut Cx<Island>) -> El {
 pub fn pretend(s: &mut Island, playing: bool, timer: bool, notice: Option<Notice>) {
     let now = Instant::now();
     s.now.track = playing.then(|| Track {
-        title: "One More Hour".into(), artist: "Tame Impala".into(), app: String::new(), playing: true, position: Duration::from_secs(60), at: now, rate: 1.0,
-        length: Duration::from_secs(433), can_seek: true, can_next: true, can_back: true, art: None,
+        title: "One More Hour".into(), artist: "Tame Impala".into(), album: String::new(), app: String::new(), playing: true, position: Duration::from_secs(60), at: now, rate: 1.0,
+        length: Duration::from_secs(433), can_seek: true, can_next: true, can_back: true, art: None, told: (0, 0),
     });
     s.now.timer = timer.then(|| Timer::new(Duration::from_secs(595), now));
     s.now.notice = notice.map(|n| (n, now + Duration::from_secs(60)));
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::look::film::{STEP, at, glides, roll};
     use rune::{App, AppSpec, Env, Runtime};
 
     const MIDDLE: f32 = WINDOW.0 / 2.0;
 
-    fn island() -> Runtime<Island> {
+    pub fn island() -> Runtime<Island> {
         let hub = Arc::new(Hub::default());
         hub.publish(crate::demo());
         let live = Arc::new(Live::new(hub.clone()));
@@ -481,18 +490,18 @@ mod tests {
         rt
     }
 
-    fn wait(rt: &mut Runtime<Island>, seconds: f64) {
+    pub fn wait(rt: &mut Runtime<Island>, seconds: f64) {
         (0..(seconds / STEP) as usize).for_each(|_| { rt.frame(STEP); });
     }
 
-    fn track(playing: bool) -> Option<Track> {
+    pub fn track(playing: bool) -> Option<Track> {
         Some(Track {
-            title: "A song".into(), artist: "Someone".into(), app: String::new(), playing, position: Duration::from_secs(30), at: Instant::now(), rate: 1.0,
-            length: Duration::from_secs(100), can_seek: true, can_next: true, can_back: false, art: None,
+            title: "A song".into(), artist: "Someone".into(), album: String::new(), app: String::new(), playing, position: Duration::from_secs(30), at: Instant::now(), rate: 1.0,
+            length: Duration::from_secs(100), can_seek: true, can_next: true, can_back: false, art: None, told: (0, 0),
         })
     }
 
-    fn click(rt: &mut Runtime<Island>, key: &str, share: f32) {
+    pub fn click(rt: &mut Runtime<Island>, key: &str, share: f32) {
         let r = at(rt, key).unwrap_or_else(|| panic!("no {key}"));
         let (x, y) = (r[0] + r[2] * share, r[1] + r[3] / 2.0);
         rt.pointer_move(x, y);
