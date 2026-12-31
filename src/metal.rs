@@ -10,6 +10,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MARK: u32 = 1;
 
+/// Frames per second of what is always on the screen, while nobody is moving the mouse over it. Without a limit it is
+/// as many as the monitor shows, and at 144 the metal of the docks and of the window in use took a good part of a core
+/// each time the focus changed. This is for what also has things that glide
+pub const GLIDE: f32 = 60.0;
+/// Where only the metal flows, slowly
+pub const SHINE: f32 = 30.0;
+
 /// A piece of metal. `border` leaves only a tube of that width around it, 0 fills it
 pub fn metal(border: f32) -> El {
     rippled(border, 70.0)

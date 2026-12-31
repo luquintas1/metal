@@ -81,6 +81,16 @@ impl Focus {
 
 static DIRTY: AtomicBool = AtomicBool::new(true);
 
+/// Something changed that Windows doesn't tell
+pub fn look() {
+    DIRTY.store(true, Ordering::Relaxed);
+}
+
+/// A window as its program draws it, also what the graphics card does (2)
+pub fn print(window: HWND, dc: HDC) -> bool {
+    unsafe { PrintWindow(window, dc, 2) }.as_bool()
+}
+
 unsafe extern "system" fn on_event(_: HWINEVENTHOOK, _: u32, hwnd: HWND, object: i32, child: i32, _: u32, _: u32) {
     // The mouse and the text cursor also send these all the time, and so do buttons
     if object == OBJID_WINDOW.0 && child == 0 && unsafe { GetAncestor(hwnd, GA_ROOT) } == hwnd {
@@ -220,9 +230,26 @@ fn over(h: HWND, under: HWND) -> Option<HWND> {
     }
 }
 
+/// The color of the desktop at a point of the screen
+pub fn behind(x: i32, y: i32) -> [u8; 3] {
+    let (dc, origin, color) = *PICTURE.lock().unwrap();
+    let found = if dc == 0 { CLR_INVALID } else { unsafe { GetPixel(HDC(dc as _), x - origin.0, y - origin.1) }.0 };
+    let c = if found == CLR_INVALID { color } else { found };
+    [c as u8, (c >> 8) as u8, (c >> 16) as u8]
+}
+
+/// For the trials, that do not run all of this
+#[cfg(debug_assertions)]
+pub fn pretend() {
+    let desktop = Desktop::new();
+    desktop.share();
+    std::mem::forget(desktop);
+}
+
 static PICTURE: Mutex<(isize, (i32, i32), u32)> = Mutex::new((0, (0, 0), 0));
 
-unsafe extern "system" fn plain_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+/// The desktop, wherever the window is. Also what `slide.rs` puts behind the windows that glide
+pub unsafe extern "system" fn plain_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         if m != WM_ERASEBKGND {
             return DefWindowProcW(h, m, w, l);
@@ -296,7 +323,7 @@ fn glides(windows: &[Seen], old: isize, from: &RECT, to: &RECT, areas: &[RECT]) 
 }
 
 /// What Windows calls "Show animations in Windows". Rune follows the same one
-fn animations() -> bool {
+pub fn animations() -> bool {
     let mut on = BOOL(1);
     let _ = unsafe { SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut on as *mut _ as _), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)) };
     on.as_bool()
@@ -340,7 +367,7 @@ impl Frames {
     }
 
     fn update(&mut self) {
-        let windows: Vec<Seen> = sys::windows(&|_| false).into_iter().filter(|&h| !unsafe { IsIconic(HWND(h as _)) }.as_bool()).map(frame).collect();
+        let windows: Vec<Seen> = sys::windows(&|_| false).into_iter().filter(|&h| !unsafe { IsIconic(HWND(h as _)) }.as_bool() && !crate::melt::holds(h)).map(frame).collect();
         let mut plain = vec![];
         for p in &mut self.plain {
             let Some(i) = covered(&windows, &p.area) else {

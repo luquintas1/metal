@@ -15,12 +15,18 @@
 #   mode NOME             só as teclas de [NOME] valem, até `mode`
 #   off                   para de cuidar das janelas (`/janelas` liga de novo)
 #   mic                   silencia o microfone, ou liga de novo
+#   programs              os gráficos do que cada programa usa
+#   notices               a central de notificações
+#   captions              a legenda do que é dito, com a tradução
+#   mixer                 o som de cada programa, em metal líquido
 #   run PROGRAMA ...      sem aspas no caminho
 #   shot                  foto da tela. Vale também sem cuidar das janelas
+#   record                grava a tela, e para de gravar. Também vale sempre
+#   record mic            o mesmo, com o microfone
 
 alt+h alt+left = focus left
 alt+l alt+right = focus right
-alt+k alt+up = focus up
+alt+up = focus up
 alt+j alt+down = focus down
 
 alt+shift+h alt+shift+left = move left
@@ -84,6 +90,12 @@ alt+shift+e = off
 alt+enter = run wt
 alt+e = run explorer
 alt+shift+s = shot
+alt+shift+g = record
+alt+shift+m = record mic
+alt+k = programs
+alt+n win+a = notices
+alt+shift+t = captions
+alt+v = mixer
 
 [resize]
 h left = width -2

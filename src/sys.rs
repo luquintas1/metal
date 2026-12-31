@@ -72,6 +72,13 @@ pub fn memory() -> f32 {
     if unsafe { GlobalMemoryStatusEx(&mut m) }.is_err() { 0.0 } else { m.dwMemoryLoad as f32 / 100.0 }
 }
 
+/// Bytes: in use, and all there are
+pub fn ram() -> (u64, u64) {
+    let mut m = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    let _ = unsafe { GlobalMemoryStatusEx(&mut m) };
+    (m.ullTotalPhys - m.ullAvailPhys, m.ullTotalPhys)
+}
+
 pub fn battery() -> Option<(u32, bool)> {
     let mut s = SYSTEM_POWER_STATUS::default();
     unsafe { GetSystemPowerStatus(&mut s) }.ok()?;
@@ -160,6 +167,25 @@ pub fn windows(known: &dyn Fn(isize) -> bool) -> Vec<isize> {
         });
     }
     all.into_iter().map(|h| h.0 as isize).collect()
+}
+
+/// Puts `low` right under `high`, if it is over it. It doesn't wait for the thread of the windows
+pub fn keep_under(low: isize, high: isize) {
+    let (low, high) = (HWND(low as _), HWND(high as _));
+    unsafe {
+        let mut above = GetWindow(high, GW_HWNDPREV);
+        // The order can change while it looks, so it doesn't go on forever
+        for _ in 0..2000 {
+            match above {
+                Ok(h) if h == low => {
+                    let _ = SetWindowPos(low, high, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS);
+                    return;
+                }
+                Ok(h) if !h.is_invalid() => above = GetWindow(h, GW_HWNDPREV),
+                _ => return,
+            }
+        }
+    }
 }
 
 pub fn foreground() -> isize {
@@ -365,6 +391,26 @@ mod tests {
         // Something of the same monitor came over it
         assert!(of(&[(one, false), (one, true)]).is_empty());
         assert_eq!(of(&[(two, true), (one, true)]), [two, one]);
+    }
+
+    /// With real windows, that are never shown
+    #[test]
+    fn the_island_goes_back_over_its_bar() {
+        let make = || unsafe { CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("STATIC"), w!(""), WS_POPUP, -32000, -32000, 10, 10, None, None, None, None).unwrap() };
+        let (island, bar) = (make(), make());
+        let over = |a: HWND, b: HWND| std::iter::successors(Some(b), |h| unsafe { GetWindow(*h, GW_HWNDPREV) }.ok().filter(|h| !h.is_invalid())).any(|h| h == a);
+        let raise = |h: HWND| unsafe { SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE).unwrap() };
+        raise(bar);
+        assert!(over(bar, island));
+        keep_under(bar.0 as isize, island.0 as isize);
+        assert!(over(island, bar) && !over(bar, island));
+        // Already right: nothing changes
+        keep_under(bar.0 as isize, island.0 as isize);
+        assert!(over(island, bar));
+        unsafe {
+            assert!(GetWindowLongW(bar, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0);
+            let _ = (DestroyWindow(bar), DestroyWindow(island));
+        }
     }
 
     #[test]

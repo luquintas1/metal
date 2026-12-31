@@ -46,7 +46,7 @@ impl Logo {
     /// `still` when Windows is told to show no animations
     pub fn view(&self, still: bool) -> El {
         static SPEC: OnceLock<ShaderSpec> = OnceLock::new();
-        let shader = ElementShader::new(SPEC.get_or_init(|| ShaderSpec::new(concat!(include_str!("studio.wgsl"), include_str!("logo.wgsl"))))).hide_while_compiling();
+        let shader = ElementShader::new(SPEC.get_or_init(|| ShaderSpec::new(concat!(include_str!("studio.wgsl"), include_str!("letters.wgsl"), include_str!("logo.wgsl"))))).hide_while_compiling();
         let shader = if still { shader.uniform_f32(REST) } else { shader.live_f32(&self.turned) };
         el().size(SIZE.0, SIZE.1).shader(shader.uniform_f32(0.0).uniform_f32(0.0).uniform_f32(0.0).uniform_color(accent()))
     }

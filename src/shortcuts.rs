@@ -11,7 +11,7 @@ use std::sync::Arc;
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOD_ALT, MOD_SHIFT, MOD_WIN, VK_ESCAPE, VK_F13, VK_F24};
 
 /// Lines on the list at a time
-const LINES: usize = 11;
+const LINES: usize = 13;
 const HIGH: f32 = 30.0;
 
 /// What is being changed: the keys of a line, or one more for it
@@ -80,7 +80,13 @@ fn says(what: &Do) -> String {
         Do::Mode(name) => tr!("Modo {name}", "Mode {name}"),
         Do::Off => tr("Desligar janelas", "Turn off windows").into(),
         Do::Mic => tr("Silenciar o microfone", "Mute the microphone").into(),
+        Do::Programs => tr("Gráficos dos processos", "Process charts").into(),
+        Do::Notices => tr("Notificações", "Notifications").into(),
+        Do::Captions => tr("Legenda do que é dito", "Captions of what is said").into(),
+        Do::Mixer => tr("Mixer de metal líquido", "Liquid metal mixer").into(),
         Do::Shot => tr("Foto da tela", "Screenshot").into(),
+        Do::Record(false) => tr("Gravar a tela", "Record the screen").into(),
+        Do::Record(true) => tr("Gravar com microfone", "Record with microphone").into(),
         Do::Reach(_) => String::new(),
         Do::Run(line) => {
             let (program, args) = line.split_once(' ').unwrap_or((line, ""));
@@ -121,7 +127,8 @@ fn refused(mods: u32, code: u32) -> Option<&'static str> {
     match name.as_deref() {
         None => return Some(tr("Essa tecla não serve", "That key won't do")),
         Some("alt+space") => return Some(tr("Alt+Espaço é da busca", "Alt+Space is the search")),
-        Some("alt+tab" | "alt+shift+tab" | "alt+escape" | "alt+shift+escape" | "alt+f4") => return Some(tr("Esse é do Windows", "That one is Windows'")),
+        Some("alt+tab" | "alt+shift+tab") => return Some(tr("Esse troca de janela", "That one switches windows")),
+        Some("alt+escape" | "alt+shift+escape" | "alt+f4") => return Some(tr("Esse é do Windows", "That one is Windows'")),
         _ => {}
     }
     // Every program would lose the key
@@ -270,7 +277,7 @@ fn foot(s: &Panel, f: &File) -> El {
         }
         None => {
             let wrong = f.wrong.map(|n| tr!("A linha {n} do keys.txt não faz sentido", "Line {n} of keys.txt makes no sense"));
-            let off = (!settings::now().tiles).then(|| tr("Sem organizar as janelas (aba Janelas), só vale o da foto da tela", "While windows are not arranged (Windows tab), only the screenshot one works").to_string());
+            let off = (!settings::now().tiles).then(|| tr("Sem organizar as janelas (aba Janelas), só valem os de foto e gravação da tela", "While windows are not arranged (Windows tab), only the screenshot and recording ones work").to_string());
             let bad = s.keys.why.clone().or(wrong);
             let color = if bad.is_some() { accent() } else { faint() };
             let text = bad.or(off).unwrap_or_else(|| tr("Clique nas teclas para trocar, no + para somar", "Click the keys to change them, or the + to add more").into());

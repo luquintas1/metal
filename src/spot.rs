@@ -30,19 +30,23 @@ const ROWS: usize = 8;
 const SEEN: usize = 16;
 
 /// Name, what it does, whether it asks again before doing it. The first name is the one `run` knows
-const COMMANDS: [(Tr, Tr, bool); 18] = [
+const COMMANDS: [(Tr, Tr, bool); 22] = [
     (Tr::same("/yt"), Tr("Busca vídeos no YouTube. Ex.: /yt lofi", "Finds videos on YouTube. E.g. /yt lofi"), false),
     (Tr::same("/timer"), Tr("Conta o tempo na ilha. Ex.: /timer 10, /timer 1h30. Com 0, para", "Counts down on the island. E.g. /timer 10, /timer 1h30. 0 stops it"), false),
     (Tr::same("/sp"), Tr("Toca músicas do Spotify sem abrir o Spotify. Ex.: /sp tim maia", "Plays Spotify songs without opening Spotify. E.g. /sp tim maia"), false),
     (Tr::same("/stremio"), Tr("Filmes e séries dos seus addons. Ex.: /stremio matrix, /stremio addons", "Movies and series from your addons. E.g. /stremio matrix, /stremio addons"), false),
     (Tr::same("/nvim"), Tr("Abre um projeto no Neovim. Ex.: /nvim metal", "Opens a project in Neovim. E.g. /nvim metal"), false),
     (Tr::same("/twitter"), Tr("Abre o X em uma janela própria", "Opens X in a window of its own"), false),
-    (Tr("/coelho", "/bunny"), Tr("Abre a casinha do coelhinho: comida, banho, sono e o jogo", "Opens the bunny's little house: food, bath, sleep and the game"), false),
     (Tr::same("/config"), Tr("Tema, cor, cantos, espaço entre janelas e o que o metal mostra", "Theme, color, corners, space between windows and what metal shows"), false),
     (Tr::same("/spotify"), Tr("Configura o Spotify: a chave do Soloist e a sua conta", "Sets up Spotify: the Soloist key and your account"), false),
     (Tr("/rede", "/network"), Tr("Mostra se há internet, o Bluetooth, o volume e os interruptores", "Shows the internet, Bluetooth, the volume and the switches"), false),
+    (Tr("/notificacoes", "/notifications"), Tr("As notificações que já passaram, para abrir, responder ou limpar", "The notifications that came before, to open, answer or clear"), false),
     (Tr("/processos", "/processes"), Tr("Quanto cada programa usa, e fecha um. Ex.: /processos chrome", "What each program uses, and closes one. E.g. /processes chrome"), false),
+    (Tr::same("/mixer"), Tr("O som de cada programa, em metal líquido que dança com ele", "The sound of each program, in liquid metal that dances with it"), false),
     (Tr("/janelas", "/windows"), Tr("Liga ou desliga a organização automática das janelas", "Turns the automatic arranging of windows on or off"), false),
+    (Tr("/teclas", "/keycast"), Tr("Mostra na tela as teclas que você aperta, ou para de mostrar", "Shows the keys you press on the screen, or stops showing them"), false),
+    (Tr("/acentos", "/accents"), Tr("Segurar uma letra mostra os acentos dela, ou volta a repetir", "Holding a letter shows its accents, or repeats it again"), false),
+    (Tr("/legenda", "/captions"), Tr("Escreve na tela o que você fala, e traduz, ou para de escrever", "Writes what you say on the screen, and translates it, or stops"), false),
     (Tr("/barra", "/taskbar"), Tr("Mostra ou esconde a barra do Windows", "Shows or hides the Windows taskbar"), false),
     (Tr("/bloquear", "/lock"), Tr("Bloqueia a sessão", "Locks the session"), false),
     (Tr("/suspender", "/sleep"), Tr("Suspende o computador", "Puts the computer to sleep"), false),
@@ -221,6 +225,7 @@ pub fn come_back(s: &mut Spot, tx: &mut Tx, typed: &str, picked: usize, restore:
 
 fn open(s: &mut Spot, tx: &mut Tx) {
     frost::shoot(Place::Middle);
+    frost::shoot(Place::Settings);
     s.query.focused = true;
     s.flow.stir();
     s.entrance = Some(Entrance::new());
@@ -337,13 +342,8 @@ fn count(s: &Spot) -> usize {
     if s.clip.open { s.clip.shown.len() } else if yt::wanted(&s.query.text).is_some() { s.yt.ready().len() } else if sp::wanted(&s.query.text).is_some() { s.sp.ready().len() } else if stremio::wanted(&s.query.text).is_some() { s.stremio.ready().len() } else if tasks::wanted(&s.query.text).is_some() { s.tasks.lines.len() } else { s.found.len().max(s.commands.len()) }
 }
 
-fn set_up_spotify(s: &Spot) {
-    if let Some(p) = &s.panel {
-        p.update(|s, tx| {
-            panel::toggle(s, tx, Kind::Settings);
-            s.picked = panel::SPOTIFY;
-        });
-    }
+fn set_up_spotify() {
+    panel::settle(panel::SPOTIFY);
 }
 
 fn run(s: &mut Spot, tx: &mut Tx) {
@@ -363,7 +363,7 @@ fn run(s: &mut Spot, tx: &mut Tx) {
     if sp::wanted(&s.query.text).is_some() {
         if s.sp.needs_login() && s.sp.needs_setup() {
             tx.close_window();
-            set_up_spotify(s);
+            set_up_spotify();
         } else if s.sp.needs_login() {
             // The browser comes to the front, and this closes
             s.sp.login();
@@ -415,10 +415,14 @@ fn run(s: &mut Spot, tx: &mut Tx) {
             "/timer" => s.live.start_timer(time.unwrap_or_default()),
             "/twitter" => twitter(&s.hub.snap()),
             "/config" => if let Some(p) = &s.panel { p.update(|s, tx| panel::toggle(s, tx, Kind::Settings)) },
-            "/coelho" => if let Some(p) = &s.panel { p.update(|s, tx| panel::toggle(s, tx, Kind::Pet)) },
             "/rede" => if let Some(p) = &s.panel { p.update(|s, tx| panel::toggle(s, tx, Kind::Quick)) },
-            "/spotify" => set_up_spotify(s),
+            "/notificacoes" => if let Some(p) = &s.panel { p.update(|s, tx| panel::toggle(s, tx, Kind::Notices)) },
+            "/spotify" => set_up_spotify(),
             "/janelas" => crate::settings::change(|s| s.tiles = !s.tiles),
+            "/teclas" => crate::settings::change(|s| s.cast.on = !s.cast.on),
+            "/acentos" => crate::settings::change(|s| s.accents = !s.accents),
+            "/legenda" => crate::captions::toggle(),
+            "/mixer" => crate::lava::summon(),
             "/barra" => crate::bar::toggle_taskbar(&s.hub),
             "/bloquear" => sys::lock(),
             "/suspender" => sys::suspend(false),

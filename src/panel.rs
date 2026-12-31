@@ -1,5 +1,6 @@
 //! The small panel that opens under the bar: the mixer, or the ways to leave the computer. The
-//! settings open in it too, in the middle of the screen.
+//! settings are another one of the same kind, bigger and in the middle of the screen: the sections and a search at
+//! the left, and what the picked one has at the right.
 use crate::lang::{self, Tr, tr};
 use crate::frost::{self, Place};
 use crate::hub::Hub;
@@ -10,13 +11,23 @@ use crate::settings::{self, Settings};
 use crate::sp::{self, Login, Setup, Spotify};
 use crate::themes::THEMES;
 use crate::update::{self, State};
-use crate::{care, colors, dock, fonts, keys, privacy, quick, shortcuts, sys, tasks};
-use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, SecretInput, Tx, Waker, WheelEvent, col, el, icon, row, secret_input};
+use crate::{colors, dock, fonts, keys, lava, notices, privacy, quick, search, shortcuts, switch, sys};
+use rune::{Align, AppHandle, Color, Cx, DisplayTarget, Drag, El, Key, KeyEvent, OverlayPlacement, Phase, ScreenEdge, ScrollSpec, SecretInput, TextEdit, Tx, Waker, WheelEvent, col, el, icon, row, secret_input, text_input};
 use std::cell::Cell;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const SIZE: (f32, f32) = (340.0, 684.0);
+pub const SIZE: (f32, f32) = (340.0, 720.0);
+/// The most that the settings take
+pub const ROOM: (f32, f32) = (940.0, 660.0);
+/// Of the list of sections, and in a small screen
+const ASIDE: (f32, f32) = (232.0, 184.0);
+
+/// Where the settings are in a screen of this size: x, y, width and height
+pub fn modal((wide, tall): (f32, f32)) -> [f32; 4] {
+    let (w, h) = (ROOM.0.min(wide - 32.0).round(), ROOM.1.min(tall - 2.0 * (BAR + 12.0)).round());
+    [((wide - w) / 2.0).round(), ((tall - h) / 2.0).round(), w, h]
+}
 /// Programs that fit in it
 const MOST: usize = 9;
 
@@ -27,12 +38,10 @@ pub enum Kind {
     Power,
     Settings,
     Quick,
-    /// The home of the bunny
-    Pet,
     /// Who uses the microphone and the camera
     Privacy,
-    /// What each open program uses
-    Programs(tasks::By),
+    /// The notifications that came before
+    Notices,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -64,9 +73,12 @@ enum Set {
     Font,
     /// Name, unit, limits, step of the keys, and the number it changes
     Number(Tr, &'static str, (u32, u32), u32, fn(&mut Settings) -> &mut u32),
-    Switch(Tr, fn(&mut Settings) -> &mut bool),
+    /// Name, what it does, and the one it changes
+    Switch(Tr, Tr, fn(&mut Settings) -> &mut bool),
     /// Name, what there is to choose from, and the one it changes
     Choice(Tr, &'static [Tr], fn(&mut Settings) -> &mut usize),
+    /// The way to the big mixer, to see how it is
+    Party,
     /// Which version this is, and the way to the next one
     Update,
     /// The shortcuts, which are in a file of their own
@@ -77,54 +89,115 @@ enum Set {
 
 /// These change every program, through `appearance.ps1`. The others are only of Metal
 const SHARED: [usize; 4] = [0, WINDOWS + 1, WINDOWS + 2, WINDOWS + 3];
-/// The first row of each page. The arrows go from one page to the other by themselves
+/// The first row of each section. The arrows go from one to the other by themselves
 pub const FONT: usize = 3;
-pub const WINDOWS: usize = 5;
-pub const GENERAL: usize = 9;
-pub const UPDATE: usize = 20;
-pub const DOCK: usize = 21;
-pub const KEYS: usize = 26;
-pub const SPOTIFY: usize = 27;
-const PAGES: [(Tr, usize); 7] = [
-    (Tr("Cores", "Colors"), 0), (Tr("Letra", "Text"), FONT), (Tr("Janelas", "Windows"), WINDOWS), (Tr("Geral", "General"), GENERAL),
-    (Tr::same("Dock"), DOCK), (Tr("Atalhos", "Keys"), KEYS), (Tr::same("Spotify"), SPOTIFY),
+pub const MOTION: usize = 5;
+pub const WINDOWS: usize = 13;
+pub const DOCK: usize = 17;
+pub const TOP: usize = 22;
+pub const MIXER: usize = 28;
+pub const CAPTIONS: usize = 31;
+pub const SPOTIFY: usize = 38;
+pub const KEYS: usize = 39;
+pub const CAST: usize = 40;
+pub const GENERAL: usize = 47;
+pub const UPDATE: usize = 50;
+
+struct Section {
+    name: Tr,
+    about: Tr,
+    icon: &'static rune::Icon,
+    first: usize,
+    /// Where a group of them starts
+    group: bool,
+}
+
+const fn section(name: Tr, about: Tr, icon: &'static rune::Icon, first: usize, group: bool) -> Section {
+    Section { name, about, icon, first, group }
+}
+
+static PAGES: [Section; 13] = [
+    section(Tr("Cores", "Colors"), Tr("A cor de destaque, o tema e a cor da barra", "The accent, the theme and the color of the bar"), &PALETTE, 0, false),
+    section(Tr("Letra", "Text"), Tr("A fonte de tudo o que o metal escreve, e o tamanho", "The font of all that metal writes, and its size"), &LETTER, FONT, false),
+    section(Tr("Movimento", "Motion"), Tr("O metal que flui e as animações das janelas", "The metal that flows and how windows move"), &WAVE, MOTION, false),
+    section(Tr("Janelas", "Windows"), Tr("Como elas dividem a tela", "How they share the screen"), &WINDOWS_ICON, WINDOWS, true),
+    section(Tr::same("Dock"), Tr("Os programas na beira da tela", "The programs at the edge of the screen"), &DOCK_ICON, DOCK, false),
+    section(Tr("Barra e ilha", "Bar and island"), Tr("O que aparece no alto da tela", "What is shown at the top of the screen"), &TOPBAR, TOP, false),
+    section(Tr::same("Mixer"), Tr("O som de cada programa, em metal líquido na tela toda", "The sound of each program, in liquid metal over the whole screen"), &SPEAKER, MIXER, true),
+    section(Tr("Legenda", "Captions"), Tr("O que é dito, escrito e traduzido na tela", "What is said, written and translated on the screen"), &CAPTION, CAPTIONS, false),
+    section(Tr::same("Spotify"), Tr("Três passos para tocar sem abrir o Spotify", "Three steps to play without opening Spotify"), &NOTE, SPOTIFY, false),
+    section(Tr("Atalhos", "Shortcuts"), Tr("As teclas de cada coisa", "The keys of each thing"), &KEYBOARD, KEYS, true),
+    section(Tr("Teclas", "Keycast"), Tr("As teclas que você aperta, na tela, e os acentos", "The keys you press, on the screen, and accents"), &KEYCAP, CAST, false),
+    section(Tr("Geral", "General"), Tr("O idioma e o que é copiado", "The language and what is copied"), &SLIDERS, GENERAL, true),
+    section(Tr("Atualização", "Update"), Tr("A versão do metal e como ele se atualiza", "The version of metal and how it updates"), &ARROW, UPDATE - 1, false),
 ];
-/// The last page is only for who has the player
-fn pages() -> &'static [(Tr, usize)] {
-    &PAGES[..PAGES.len() - !sp::there() as usize]
+
+/// One of them is only for who has the player
+fn there(i: usize) -> bool {
+    i != SPOTIFY || sp::there()
 }
-fn sets() -> usize {
-    if sp::there() { SETS.len() } else { SPOTIFY }
+
+fn page_of(i: usize) -> usize {
+    PAGES.iter().rposition(|p| i >= p.first).unwrap_or(0)
 }
-static SETS: [Set; 28] = [
+
+/// The rows of a section
+fn rows(page: usize) -> std::ops::Range<usize> {
+    PAGES[page].first..PAGES.get(page + 1).map_or(SETS.len(), |p| p.first)
+}
+
+static SETS: [Set; 51] = [
     Set::Accent,
     Set::Theme,
     Set::Bar,
     Set::Font,
     Set::Number(Tr("Tamanho da letra", "Text size"), "%", settings::TEXT, 5, |s| &mut s.text),
-    Set::Switch(Tr("Organizar as janelas", "Arrange the windows"), |s| &mut s.tiles),
+    Set::Switch(Tr("Metal em movimento", "Moving metal"), Tr("Ele flui nas bordas, na barra e no mixer", "It flows on the edges, the bar and the mixer"), |s| &mut s.flow),
+    Set::Switch(Tr("Ponteiro de metal", "Metal pointer"), Tr("O ponteiro do mouse em todos os programas", "The mouse pointer in every program"), |s| &mut s.pointer),
+    Set::Switch(Tr("Animação ao abrir", "Opening animation"), Tr("Quando o metal começa", "When metal starts"), |s| &mut s.intro),
+    Set::Switch(Tr("Janelas de metal líquido", "Liquid metal windows"), Tr("Derretem ao minimizar e esticam ao maximizar", "They melt when minimized and stretch when maximized"), |s| &mut s.melt),
+    Set::Switch(Tr("Cubo ao trocar de workspace", "Cube between workspaces"), Tr("A tela gira de um para o outro", "The screen turns from one to the other"), |s| &mut s.cube),
+    Set::Choice(Tr("Alt-Tab", "Alt+Tab"), &switch::STYLES, |s| &mut s.switch),
+    Set::Switch(Tr("Janelas deslizando", "Sliding windows"), Tr("Vão até o lugar novo em vez de pular", "They glide to a new place instead of jumping"), |s| &mut s.slide),
+    Set::Switch(Tr("Botões de metal", "Metal buttons"), Tr("Fechar, maximizar e minimizar das janelas", "Close, maximize and minimize of the windows"), |s| &mut s.buttons),
+    Set::Switch(Tr("Organizar as janelas", "Arrange the windows"), Tr("O metal põe cada uma no seu lugar", "Metal puts each one in its place"), |s| &mut s.tiles),
     Set::Number(Tr("Cantos", "Corners"), "px", settings::RADIUS, 1, |s| &mut s.radius),
     Set::Number(Tr("Espaço entre janelas", "Space between windows"), "px", settings::GAP, 1, |s| &mut s.gap),
     Set::Number(Tr("Opacidade sem foco", "Opacity without focus"), "%", settings::DIM, 5, |s| &mut s.dim),
-    Set::Choice(Tr::same("Idioma / Language"), &lang::LANGUAGES, |s| &mut s.language),
-    Set::Switch(Tr("Coelhinho", "Bunny"), |s| &mut s.bunny),
-    Set::Switch(Tr("Metal em movimento", "Moving metal"), |s| &mut s.flow),
-    Set::Switch(Tr("Números do computador", "Computer stats"), |s| &mut s.numbers),
-    Set::Switch(Tr("Ilha", "Island"), |s| &mut s.island),
-    Set::Switch(Tr("Letras das músicas", "Song lyrics"), |s| &mut s.lyrics),
-    Set::Switch(Tr("Notificações", "Notifications"), |s| &mut s.toasts),
-    Set::Switch(Tr("Microfone e câmera em uso", "Microphone and camera in use"), |s| &mut s.privacy),
-    Set::Switch(Tr("Medir a internet (ping)", "Measure the internet (ping)"), |s| &mut s.ping),
-    Set::Switch(Tr("Histórico do que é copiado", "History of what is copied"), |s| &mut s.copies),
-    Set::Switch(Tr("Atualizar sozinho", "Update by itself"), |s| &mut s.updates),
-    Set::Update,
     Set::Choice(Tr("Posição", "Position"), &settings::SIDES, |s| &mut s.dock.side),
     Set::Number(Tr("Tamanho dos ícones", "Icon size"), "px", settings::SIZE, 2, |s| &mut s.dock.size),
     Set::Number(Tr("Ampliação sob o mouse", "Zoom under the mouse"), "%", settings::ZOOM, 10, |s| &mut s.dock.zoom),
-    Set::Switch(Tr("Esconder sozinha", "Hide by itself"), |s| &mut s.dock.hide),
-    Set::Switch(Tr("Lixeira", "Recycle Bin"), |s| &mut s.dock.trash),
-    Set::Keys,
+    Set::Switch(Tr("Esconder sozinha", "Hide by itself"), Tr("Só vem quando o mouse toca a beira da tela", "Only comes when the mouse touches its edge"), |s| &mut s.dock.hide),
+    Set::Switch(Tr("Lixeira", "Recycle Bin"), Tr("No fim da dock", "At the end of the dock"), |s| &mut s.dock.trash),
+    Set::Switch(Tr("Números do computador", "Computer stats"), Tr("Processador, memória e internet na barra", "Processor, memory and internet on the bar"), |s| &mut s.numbers),
+    Set::Switch(Tr("Medir a internet (ping)", "Measure the internet (ping)"), Tr("Manda um sinal para fora para saber a demora", "Sends a signal out to know the delay"), |s| &mut s.ping),
+    Set::Switch(Tr("Ilha", "Island"), Tr("A música, o timer e o que acontece agora", "The music, the timer and what is happening"), |s| &mut s.island),
+    Set::Switch(Tr("Letras das músicas", "Song lyrics"), Tr("Vêm do LRCLIB, que fica sabendo da música", "From LRCLIB, that gets to know the song"), |s| &mut s.lyrics),
+    Set::Switch(Tr("Notificações", "Notifications"), Tr("Embaixo da barra, no lugar das do Windows", "Under the bar, instead of the ones of Windows"), |s| &mut s.toasts),
+    Set::Switch(Tr("Microfone e câmera em uso", "Microphone and camera in use"), Tr("Um aviso na barra de quem está usando", "A sign on the bar of who is using them"), |s| &mut s.privacy),
+    Set::Choice(Tr("Estilo do mixer", "Style of the mixer"), &lava::STYLES, |s| &mut s.mixer),
+    Set::Number(Tr("Psicodelia", "Psychedelia"), "%", settings::RAVE, 10, |s| &mut s.rave),
+    Set::Party,
+    Set::Switch(Tr("Legendar o que é dito", "Write what is said"), Tr("Desliga sozinho quando o metal fecha", "Turns itself off when metal closes"), |s| &mut s.captions.on),
+    Set::Choice(Tr("Ouvir", "Listen to"), &settings::SOURCES, |s| &mut s.captions.source),
+    Set::Choice(Tr("Idioma da fala", "Spoken language"), &settings::SPOKEN, |s| &mut s.captions.spoken),
+    Set::Choice(Tr("Traduzir para", "Translate to"), &settings::TARGETS, |s| &mut s.captions.target),
+    Set::Switch(Tr("Mostrar também o original", "Show the original too"), Tr("Acima da tradução", "Above the translation"), |s| &mut s.captions.original),
+    Set::Number(Tr("Tamanho da legenda", "Caption size"), "px", settings::LETTERS, 2, |s| &mut s.captions.size),
+    Set::Switch(Tr("No alto da tela", "At the top of the screen"), Tr("Em vez de embaixo", "Instead of at the bottom"), |s| &mut s.captions.top),
     Set::Spotify,
+    Set::Keys,
+    Set::Switch(Tr("Mostrar as teclas apertadas", "Show the keys pressed"), Tr("Para gravar a tela ou apresentar", "To record the screen or present"), |s| &mut s.cast.on),
+    Set::Choice(Tr("Canto da tela", "Corner of the screen"), &settings::CORNERS, |s| &mut s.cast.corner),
+    Set::Number(Tr("Tamanho das teclas", "Key size"), "px", settings::CAP, 4, |s| &mut s.cast.size),
+    Set::Number(Tr("Tempo na tela", "Time on the screen"), "s", settings::SECONDS, 1, |s| &mut s.cast.seconds),
+    Set::Number(Tr("Linhas do histórico", "Lines of history"), "", settings::LINES, 1, |s| &mut s.cast.lines),
+    Set::Switch(Tr("Só atalhos, sem o texto", "Only shortcuts, no text"), Tr("O que você digita não aparece", "What you type is not shown"), |s| &mut s.cast.quiet),
+    Set::Switch(Tr("Acentos ao segurar a letra", "Accents of a held letter"), Tr("Em vez de repetir a letra", "Instead of repeating it"), |s| &mut s.accents),
+    Set::Choice(Tr::same("Idioma / Language"), &lang::LANGUAGES, |s| &mut s.language),
+    Set::Switch(Tr("Histórico do que é copiado", "History of what is copied"), Tr("Some quando o metal fecha", "Gone when metal closes"), |s| &mut s.copies),
+    Set::Switch(Tr("Atualizar sozinho", "Update by itself"), Tr("Procura no GitHub e instala quando o metal abre", "Looks on GitHub and installs when metal opens"), |s| &mut s.updates),
+    Set::Update,
 ];
 
 pub struct Panel {
@@ -134,8 +207,9 @@ pub struct Panel {
     /// The key of Soloist while it is typed. Never shown, copied or written by Metal
     pub key: SecretInput,
     pub keys: shortcuts::Page,
-    pub care: care::Care,
-    pub tasks: tasks::Page,
+    /// What is looked for in the settings
+    pub query: TextEdit,
+    pub notices: notices::Page,
     /// The address of this computer, in the quick panel
     pub copied: bool,
     pub flow: Flow,
@@ -154,28 +228,49 @@ pub struct Panel {
 pub fn setup(s: &mut Panel, waker: Waker) {
     s.mixer.listen(waker.clone());
     s.sp.listen(waker.clone());
-    s.tasks.watch.listen(waker.clone());
     update::listen(waker.clone());
+    s.notices.feed.listen(waker.clone());
     s.hub.listen(waker);
 }
 
-pub fn poll(s: &mut Panel, clock: f64, tx: &mut Tx) -> bool {
-    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Pet | Kind::Privacy | Kind::Programs(_)) { s.hub.version() } else { 0 };
+pub fn poll(s: &mut Panel, _: f64, _: &mut Tx) -> bool {
+    let version = s.mixer.version() + s.hub.icons_ready() + settings::version() + s.sp.version() + keys::version() + update::version() + if matches!(s.kind, Kind::Quick | Kind::Privacy) { s.hub.version() } else { 0 } + s.notices.feed.past_version();
     // Without a screen it is as if it was always open
     let shown = s.me.as_ref().map_or(cfg!(test), |m| m.is_visible());
-    let moved = care::poll(s, shown, clock, tx);
-    let news = std::mem::replace(&mut s.seen, version) != version && shown && s.kind != Kind::Power;
-    let counted = matches!(s.kind, Kind::Programs(_)) && s.tasks.follow() && shown;
-    moved || news || counted
+    std::mem::replace(&mut s.seen, version) != version && shown && s.kind != Kind::Power
+}
+
+/// The window of the settings
+static CONFIG: OnceLock<AppHandle<Panel>> = OnceLock::new();
+
+pub fn install(config: AppHandle<Panel>) {
+    let _ = CONFIG.set(config);
+}
+
+/// `first` is the row to go to
+pub fn settle(first: usize) {
+    if let Some(config) = CONFIG.get() {
+        config.update(move |s, tx| {
+            toggle(s, tx, Kind::Settings);
+            s.picked = first;
+        });
+    }
 }
 
 pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
+    if kind == Kind::Settings && s.kind != kind {
+        if let Some(config) = CONFIG.get() {
+            config.update(|s, tx| toggle(s, tx, Kind::Settings));
+        }
+        return;
+    }
     let Some(me) = s.me.clone() else { return };
     // A click on the bar takes the focus, which has just closed it
     let open = me.is_visible() || s.closed.elapsed() < Duration::from_millis(200);
     if open && s.kind == kind {
         return tx.close_window();
     }
+    s.query = TextEdit::new("");
     // Whoever went to the browser for the key comes back to where it is pasted
     let back = kind == Kind::Settings && s.kind == kind && s.picked == SPOTIFY;
     (s.kind, s.picked, s.sure) = (kind, if back { SPOTIFY } else { 0 }, false);
@@ -184,14 +279,12 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
         crate::net::tell(crate::net::Order::Look);
     }
     s.keys.close();
-    s.tasks.close();
     show_font(s);
-    if kind == Kind::Pet { care::open(s, tx.clock()) } else { care::close(s) }
     match kind {
         Kind::Mixer | Kind::Quick => s.mixer.open(),
         Kind::Power => s.can_hibernate = sys::can_hibernate(),
-        Kind::Settings | Kind::Pet | Kind::Privacy => {}
-        Kind::Programs(by) => s.tasks.open(&s.hub, by),
+        Kind::Notices => notices::open(s),
+        Kind::Settings | Kind::Privacy => {}
     }
     if kind != Kind::Settings {
         frost::shoot(Place::Corner); // The settings come after the spotlight, which already did
@@ -200,8 +293,7 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
     s.entrance = Some(Entrance::new());
     // Rune measures from the whole screen, bar and dock included
     let place = match kind {
-        // Where the spotlight was
-        Kind::Settings => OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: MIDDLE, align: Align::Center, inset: 0.0 },
+        Kind::Settings => OverlayPlacement::FullScreen,
         _ => OverlayPlacement::Edge { edge: ScreenEdge::Top, margin: BAR + 8.0, align: Align::End, inset: crate::place::right() + 8.0 },
     };
     me.place(DisplayTarget::UnderPointer, place);
@@ -209,9 +301,10 @@ pub fn toggle(s: &mut Panel, tx: &mut Tx, kind: Kind) {
 }
 
 /// From the bar, to where it tells why the new version is not here
-pub fn show_update(s: &mut Panel, tx: &mut Tx) {
-    toggle(s, tx, Kind::Settings);
-    s.picked = UPDATE;
+pub fn show_update() {
+    // The spotlight, that takes the picture for the glass, was not there
+    frost::shoot(Place::Settings);
+    settle(UPDATE);
 }
 
 pub fn on_focus(s: &mut Panel, focused: bool, tx: &mut Tx) {
@@ -220,8 +313,7 @@ pub fn on_focus(s: &mut Panel, focused: bool, tx: &mut Tx) {
         s.key.clear_and_hide();
         s.keys.close();
         s.mixer.close();
-        s.tasks.close();
-        care::close(s);
+        notices::stop(s, tx);
         tx.close_window();
     }
 }
@@ -257,10 +349,12 @@ fn leave(s: &mut Panel, i: usize, tx: &mut Tx) {
 }
 
 pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if s.kind == Kind::Pet && care::on_key(s, ev, tx) {
-        return true;
-    }
     if ev.key == Key::Escape {
+        // The first one only forgets what was looked for
+        if s.kind == Kind::Settings && !s.query.text.is_empty() {
+            s.query = TextEdit::new("");
+            return true;
+        }
         tx.close_window();
         return true;
     }
@@ -294,20 +388,35 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             _ => return false,
         },
-        Kind::Pet | Kind::Privacy => return false,
-        Kind::Programs(_) => return tasks::on_key(s, ev, tx),
+        Kind::Privacy => return false,
+        Kind::Notices => return notices::on_key(s, ev, tx),
         Kind::Settings => {
-            let n = sets();
             s.keys.close();
             match ev.key {
-                Key::Down | Key::Tab => s.picked = (s.picked + 1) % n,
-                Key::Up => s.picked = (s.picked + n - 1) % n,
+                // Any letter starts a search
+                Key::Text(ref c) if !ev.mods.ctrl && !ev.mods.alt && c != " " => {
+                    s.query = TextEdit::new(format!("{}{c}", s.query.text));
+                    s.query.focused = true;
+                }
+                Key::Down | Key::Tab | Key::Up => {
+                    let all: Vec<usize> = found(&s.query.text).into_iter().flat_map(|f| f.1).collect();
+                    if all.is_empty() {
+                        return true;
+                    }
+                    let up = ev.key == Key::Up;
+                    s.picked = match all.iter().position(|i| *i == s.picked) {
+                        Some(at) => all[(at + if up { all.len() - 1 } else { 1 }) % all.len()],
+                        None => all[if up { all.len() - 1 } else { 0 }],
+                    };
+                    tx.scroll_into_view(format!("set-{}", s.picked));
+                }
                 Key::Left | Key::Right => {
                     step(SETS[s.picked], if ev.key == Key::Left { -1 } else { 1 });
                     show_font(s);
                 }
                 Key::Enter if matches!(SETS[s.picked], Set::Switch(..)) => step(SETS[s.picked], 0),
                 Key::Enter if matches!(SETS[s.picked], Set::Update) => update::press(),
+                Key::Enter if matches!(SETS[s.picked], Set::Party) => lava::summon(),
                 _ => return false,
             }
         }
@@ -352,11 +461,11 @@ fn step(set: Set, by: i32) {
             let v = of(s);
             *v = (*v as i32 + by).rem_euclid(all.len() as i32) as usize;
         }
-        Set::Switch(_, of) => {
+        Set::Switch(_, _, of) => {
             let v = of(s);
             *v = if by == 0 { !*v } else { by > 0 };
         }
-        Set::Update | Set::Keys | Set::Spotify => {}
+        Set::Party | Set::Update | Set::Keys | Set::Spotify => {}
     });
 }
 
@@ -430,7 +539,7 @@ fn power(s: &Panel) -> El {
     at_once(col().key("power")).w_full().padding(6.0).children(rows.collect::<Vec<_>>())
 }
 
-/// Colors to choose from, in rows of 8. `of` is what they change
+/// Colors to choose from, in one row, or in two where there is no room. `of` is what they change
 fn swatches(i: usize, what: &'static str, all: &'static [(Tr, u32)], now: u32, of: fn(&mut Settings) -> &mut u32) -> El {
     let one = move |&(name, color): &(Tr, u32)| {
         let on = color == now;
@@ -449,7 +558,7 @@ fn swatches(i: usize, what: &'static str, all: &'static [(Tr, u32)], now: u32, o
             .child(el().size(24.0, 24.0).radius(12.0).center().border(1.5, if on { ink() } else { flat() }).press_scale(0.9).child(dot))
     };
     let line = |some: &'static [(Tr, u32)]| row().w_full().h(26.0).justify_between().children(some.iter().map(one).collect::<Vec<_>>());
-    col().w_full().children(all.chunks(8).map(line).collect::<Vec<_>>())
+    col().w_full().children(all.chunks(if ONE_ROW.get() { 16 } else { 8 }).map(line).collect::<Vec<_>>())
 }
 
 /// The hue and the rest of a color. From the color alone the hue of a very light one would get lost
@@ -458,6 +567,8 @@ fn hsl_of(color: u32) -> [f32; 3] {
     MIXED.get().filter(|m| m.0 == color).map_or_else(|| colors::to_hsl(color), |m| m.1)
 }
 
+// Whether the screen is as wide as the settings want. Only who draws knows it
+thread_local!(static ONE_ROW: Cell<bool> = const { Cell::new(true) });
 thread_local!(static MIXED: Cell<Option<(u32, [f32; 3])>> = const { Cell::new(None) });
 
 fn mixed(hsl: [f32; 3]) -> u32 {
@@ -543,23 +654,25 @@ fn font_list(s: &Panel, i: usize, now: &str) -> El {
 /// Each one is a piece of the theme, with its letters and the accent
 fn themes(i: usize, now: usize) -> El {
     let one = |(n, theme): (usize, &'static crate::themes::Theme)| {
-        let line = |w: f32, color: Color| el().size(w, 2.0).radius(1.0).fill(color);
+        let line = |w: f32, color: Color| el().size(w, 3.0).radius(1.5).fill(color);
         let edge = if theme.glass { Color::WHITE.alpha(0.45) } else { Color::srgb(theme.line) };
-        let mut piece = col().size(26.0, 18.0).radius(5.0).border(1.0, edge).fill(Color::srgb(theme.bg)).px(5.0).justify_center().gap(3.0);
+        let on = n == now;
+        let mut piece = col().w_full().h(38.0).radius(radius() * 0.4).border(1.0, edge).fill(Color::srgb(theme.bg)).px(10.0).justify_center().gap(5.0);
         if theme.glass {
             // Light through it, from the top
-            piece = piece.child(el().pin(Some(1.0), Some(1.0), Some(1.0), None).h(8.0).radius(4.0).fill(Color::WHITE.alpha(0.16)));
+            piece = piece.child(el().pin(Some(1.0), Some(1.0), Some(1.0), None).h(16.0).radius(radius() * 0.35).fill(Color::WHITE.alpha(0.16)));
         }
-        el().key(format!("theme-{}", theme.name.0)).role("button").label(theme.name.now()).size(34.0, 26.0).center()
+        let piece = piece.child(line(34.0, Color::srgb(theme.ink))).child(line(20.0, Color::srgb(colors::legible(settings::now().accent, theme.bg, 4.4))));
+        at_once(col().key(format!("theme-{}", theme.name.0))).role("button").label(theme.name.now()).w(0.0).grow(1.0).items_center().gap(3.0).press_scale(0.96)
             .on_press(move |s: &mut Panel| {
                 s.picked = i;
                 settings::change(|s| s.theme = n);
             })
-            .child(el().size(32.0, 24.0).radius(8.0).center().border(1.5, if n == now { ink() } else { flat() }).press_scale(0.9)
-                .child(piece.child(line(14.0, Color::srgb(theme.ink))).child(line(8.0, Color::srgb(colors::legible(settings::now().accent, theme.bg, 4.4))))))
+            .child(el().w_full().padding(2.0).radius(radius() * 0.5).border(1.5, if on { ink() } else { flat() }).child(piece))
+            .child(t(theme.name.now(), SMALL, if on { ink() } else { faint() }).truncate())
     };
-    let line = |first: usize| row().w_full().h(26.0).justify_between().children(THEMES.iter().enumerate().skip(first).take(6).map(one).collect::<Vec<_>>());
-    col().w_full().child(line(0)).child(line(6))
+    let line = |first: usize| row().w_full().gap(6.0).children(THEMES.iter().enumerate().skip(first).take(6).map(one).collect::<Vec<_>>());
+    col().w_full().gap(6.0).child(line(0)).child(line(6))
 }
 
 pub fn switch(on: bool) -> El {
@@ -669,6 +782,11 @@ fn version(on: bool) -> El {
     out.child(first).child(t(why, SMALL, muted()).w_full().max_lines(2)).child(row().gap(8.0).children(go).children(page))
 }
 
+const ACCENT_NAME: Tr = Tr("Cor de destaque", "Accent color");
+const THEME_NAME: Tr = Tr("Tema", "Theme");
+const BAR_NAME: Tr = Tr("Barra, dock e ilha", "Bar, dock and island");
+const FONT_NAME: Tr = Tr("Fonte", "Font");
+
 fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
     let name_of = |name: Tr| t(name.now(), BODY, if i == s.picked { ink() } else { muted() }).grow(1.0);
     let tall = |name: Tr, value: String, control: El| {
@@ -678,14 +796,14 @@ fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
     let out = match SETS[i] {
         Set::Accent => {
             let name = settings::COLORS.iter().find(|c| c.1 == now.accent).map_or_else(|| format!("#{:06x}", now.accent), |c| c.0.into());
-            tall(Tr("Cor", "Color"), name, col().w_full().child(swatches(i, "color", &settings::COLORS, now.accent, |s| &mut s.accent)).child(hue(i, now.accent)))
+            tall(ACCENT_NAME, name, col().w_full().child(swatches(i, "color", &settings::COLORS, now.accent, |s| &mut s.accent)).child(hue(i, now.accent)))
         }
         Set::Bar => {
             let name = settings::BARS.iter().find(|c| c.1 == now.bar).map_or_else(|| format!("#{:06x}", now.bar), |c| c.0.into());
-            tall(Tr("Barra, dock e ilha", "Bar, dock and island"), name, col().w_full().child(swatches(i, "bar", &settings::BARS, now.bar, |s| &mut s.bar)).child(bar_mixer(i, now.bar)))
+            tall(BAR_NAME, name, col().w_full().child(swatches(i, "bar", &settings::BARS, now.bar, |s| &mut s.bar)).child(bar_mixer(i, now.bar)))
         }
-        Set::Font => tall(Tr("Fonte", "Font"), now.font.to_string(), font_list(s, i, now.font)),
-        Set::Theme => tall(Tr("Tema", "Theme"), THEMES[now.theme].name.into(), themes(i, now.theme)),
+        Set::Font => tall(FONT_NAME, now.font.to_string(), font_list(s, i, now.font)),
+        Set::Theme => tall(THEME_NAME, THEMES[now.theme].name.into(), themes(i, now.theme)),
         Set::Number(name, unit, (low, high), _, of) => {
             let value = *of(now);
             let share = (value - low) as f32 / (high - low) as f32;
@@ -697,8 +815,10 @@ fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
         }
         Set::Choice(name, all, of) => {
             let on = *of(now);
+            // The languages are there twice, in the same page
+            let long = all.len() > 4;
             let one = |(n, what): (usize, &Tr)| {
-                let out = el().key(format!("choice-{}", what.0)).role("button").label(what.now()).w(0.0).grow(1.0).h_full().center().radius(radius() * 0.4)
+                let out = el().key(if long { format!("choice-{i}-{}", what.0) } else { format!("choice-{}", what.0) }).role("button").label(what.now()).w(0.0).grow(1.0).h_full().center().radius(radius() * 0.4)
                     .on_press(move |s: &mut Panel| {
                         s.picked = i;
                         settings::change(|s| *of(s) = n);
@@ -706,18 +826,26 @@ fn set(s: &Panel, i: usize, now: &mut Settings) -> El {
                     .child(t(what.now(), SMALL, if n == on { ink() } else { muted() }));
                 if n == on { out.fill(raised()) } else { out.hover_fill(hover()) }
             };
-            let control = row().w_full().h(26.0).padding(2.0).gap(2.0).radius(radius() * 0.5).border(1.0, line()).children(all.iter().enumerate().map(one).collect::<Vec<_>>());
+            let mut all = all.iter().enumerate().map(one).collect::<Vec<_>>().into_iter();
+            // Four are the corners of the screen, and each one is in its place
+            let some = if long { 4 } else if all.len() > 3 { 2 } else { all.len() };
+            let lines = std::iter::from_fn(|| Some(all.by_ref().take(some).collect::<Vec<_>>()).filter(|l| !l.is_empty()));
+            let lines = lines.map(|l| row().w_full().h(26.0).gap(2.0).children(l)).collect::<Vec<_>>();
+            let control = col().w_full().padding(2.0).gap(2.0).radius(radius() * 0.5).border(1.0, line()).children(lines);
             tall(name, String::new(), control)
         }
+        Set::Party => row().w_full().h(48.0).px(12.0).gap(12.0).center_y()
+            .child(t(tr("Alt-V abre e fecha, ou /mixer na busca", "Alt+V opens and closes it, or /mixer in the search"), SMALL, faint()).min_w(0.0).grow(1.0).truncate())
+            .child(button("mixer-open", tr("Abrir o mixer", "Open the mixer"), true, |_, _| lava::summon())),
         Set::Update => version(i == s.picked),
         Set::Keys => shortcuts::view(s),
         Set::Spotify => spotify(s),
-        Set::Switch(name, of) => row().role("switch").label(name.now()).w_full().h(36.0).px(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
+        Set::Switch(name, about, of) => row().role("switch").label(name.now()).w_full().h(48.0).px(12.0).gap(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
             .on_press(move |s: &mut Panel| {
                 s.picked = i;
                 step(SETS[i], 0);
             })
-            .child(name_of(name)).child(switch(*of(now))),
+            .child(col().min_w(0.0).grow(1.0).gap(1.0).child(t(name.now(), BODY, if i == s.picked { ink() } else { muted() }).truncate()).child(t(about.now(), SMALL, faint()).truncate())).child(switch(*of(now))),
     };
     at_once(out.key(format!("set-{i}")))
 }
@@ -726,55 +854,181 @@ fn is_shared(i: usize) -> bool {
     SHARED.contains(&i) && settings::shared()
 }
 
-fn settings_view(s: &Panel) -> El {
-    let mut now = settings::now();
-    let title = |key: &'static str, name: &'static str| at_once(row().key(key)).w_full().h(26.0).px(12.0).center_y().child(t(name, SMALL, faint()));
-    let page = pages().iter().rposition(|p| s.picked >= p.1).unwrap_or(0);
-    let tab = |(n, &(name, first)): (usize, &(Tr, usize))| {
-        let on = n == page;
-        let out = row().key(format!("tab-{}", name.0)).role("tab").label(name.now()).w(0.0).grow(1.0).h(26.0).center().radius(radius() * 0.5).on_press(move |s: &mut Panel, tx: &mut Tx| {
-                s.picked = first;
-                s.keys.close();
-                // What the panel does not cover yet would still close it
-                animate(tx);
-            })
-            .child(t(name.now(), STRONG, if on { ink() } else { faint() }));
-        at_once(if on { out.fill(raised()) } else { out.hover_fill(hover()) })
+/// What each row is called, for who looks for it
+fn names(i: usize) -> [Tr; 2] {
+    let none = Tr::same("");
+    match SETS[i] {
+        Set::Accent => [ACCENT_NAME, none],
+        Set::Theme => [THEME_NAME, Tr("claro escuro vidro", "light dark glass")],
+        Set::Bar => [BAR_NAME, none],
+        Set::Font => [FONT_NAME, none],
+        Set::Number(name, ..) | Set::Choice(name, ..) => [name, none],
+        Set::Switch(name, about, _) => [name, about],
+        Set::Party => [Tr("Abrir o mixer", "Open the mixer"), Tr("som volume", "sound volume")],
+        Set::Update => [Tr("Versão do metal", "Version of metal"), none],
+        Set::Keys => [Tr("Trocar os atalhos do teclado", "Change the keyboard shortcuts"), none],
+        Set::Spotify => [Tr("Conectar o Spotify", "Connect Spotify"), Tr("soloist música", "soloist music")],
+    }
+}
+
+/// The sections that have what is looked for, each with its rows. In both languages, and without a
+/// search all of them
+fn found(query: &str) -> Vec<(usize, Vec<usize>)> {
+    let folded = search::fold(query);
+    let words: Vec<&str> = folded.split_whitespace().collect();
+    let has = |all: &[Tr]| {
+        let text = all.iter().map(|n| format!("{} {} ", search::fold(n.0), search::fold(n.1))).collect::<String>();
+        words.iter().all(|w| text.contains(w))
     };
-    let half = pages().len().div_ceil(2);
-    let line = |first: usize| row().w_full().gap(2.0).children(pages().iter().enumerate().skip(first).take(half).map(tab).collect::<Vec<_>>());
-    let tabs = at_once(col().key("tabs")).w_full().gap(2.0).mb(4.0).child(line(0)).child(line(half));
-    let mut out = at_once(col().key("settings")).w_full().padding(8.0).child(tabs);
-    let first = pages()[page].1;
-    for i in first..pages().get(page + 1).map_or(sets(), |p| p.1) {
-        let shared = is_shared(i);
-        if i == first || shared != is_shared(i - 1) {
-            if i > first {
-                out = out.child(at_once(rule().key("rule")).mt(6.0).mb(4.0));
+    let one = |page: usize| {
+        let all = has(&[PAGES[page].name]);
+        let some: Vec<usize> = rows(page).filter(|&i| there(i) && (all || has(&names(i)))).collect();
+        (!some.is_empty()).then_some((page, some))
+    };
+    (0..PAGES.len()).filter_map(one).collect()
+}
+
+/// Goes to a row, and to its section
+fn go(s: &mut Panel, i: usize, tx: &mut Tx) {
+    s.picked = i;
+    s.query = TextEdit::new("");
+    s.keys.close();
+    show_font(s);
+    // What the panel does not cover yet would still close it
+    animate(tx);
+}
+
+/// These are too big to be among what was found
+fn is_big(i: usize) -> bool {
+    matches!(SETS[i], Set::Font | Set::Keys | Set::Spotify)
+}
+
+fn search_field(s: &Panel) -> El {
+    let field = text_input(&s.query, sized(BODY)).key("config-query").label(tr("Procurar nas configurações", "Search the settings")).single_line().grow(1.0).min_w(0.0)
+        .color(ink()).caret_color(accent()).placeholder(tr("Procurar", "Search"), faint())
+        .on_edit(|s: &mut Panel| &mut s.query)
+        .on_input_key(|s: &mut Panel, ev: &KeyEvent, tx: &mut Tx| match ev.key {
+            Key::Escape => on_key(s, ev, tx),
+            Key::Down | Key::Up | Key::Tab => {
+                s.query.focused = false;
+                on_key(s, ev, tx)
             }
-            out = out.child(if shared { title("shared", tr("em todos os programas", "in every program")) } else { title("own", tr("só no metal", "only in metal")) });
+            _ => false,
+        })
+        .on_submit(|s: &mut Panel, tx: &mut Tx| if let Some(i) = found(&s.query.text).first().map(|f| f.1[0]) { go(s, i, tx) });
+    row().w_full().h(34.0).px(10.0).gap(8.0).center_y().radius(radius() * 0.6).border(1.0, if s.query.focused { accent() } else { line() }).fill(raised())
+        .child(icon(&SEARCH, 14.0).color(muted())).child(field)
+}
+
+fn aside(s: &Panel, wide: f32, found: &[(usize, Vec<usize>)]) -> El {
+    let looks = !s.query.text.trim().is_empty();
+    let now = page_of(s.picked);
+    let mut list = at_once(col().key("sections")).w_full().h(0.0).grow(1.0).gap(2.0).scroll(ScrollSpec::default()).scroll_edge_fade(16.0);
+    for (n, (page, some)) in found.iter().enumerate() {
+        let (p, first, on) = (&PAGES[*page], if looks { some[0] } else { PAGES[*page].first }, !looks && *page == now);
+        if n > 0 && !looks && p.group {
+            list = list.child(at_once(rule().key(format!("group-{page}"))).mt(5.0).mb(5.0));
         }
-        out = out.child(set(s, i, &mut now));
+        let new = p.first == UPDATE - 1 && matches!(update::now(), State::Ready(_));
+        let out = at_once(row().key(format!("tab-{}", p.name.0))).role("tab").label(p.name.now()).w_full().h(34.0).px(12.0).gap(11.0).center_y().radius(radius() * 0.6)
+            .on_press(move |s: &mut Panel, tx: &mut Tx| go(s, first, tx))
+            .child(icon(p.icon, 15.0).color(if on { accent() } else { muted() }))
+            .child(t(p.name.now(), if on { STRONG } else { BODY }, if on { ink() } else { muted() }).min_w(0.0).grow(1.0).truncate())
+            .children(new.then(|| el().size(6.0, 6.0).radius(3.0).fill(accent())));
+        list = list.child(if on { out.fill(raised()).child(metal(0.0).absolute(0.0, 8.0).size(3.0, 18.0).radius(1.5)) } else { out.hover_fill(hover()) });
     }
-    match settings::problem() {
-        Some(why) => out.child(at_once(col().key("problem")).w_full().px(12.0).py(8.0).gap(2.0)
-            .child(t(tr("não deu para salvar", "couldn't save"), SMALL, accent())).child(t(why, SMALL, muted()).w_full())),
-        None => out,
+    if found.is_empty() {
+        list = list.child(t(tr("nada com esse nome", "nothing with this name"), SMALL, faint()).px(12.0));
     }
+    col().w(wide).h_full().padding(12.0).gap(12.0).child(search_field(s)).child(list)
+        .child(t(format!("metal {}", update::MINE), SMALL, faint()).px(12.0))
+}
+
+/// The rows of one section
+fn page_view(s: &Panel, page: usize, now: &mut Settings) -> Vec<El> {
+    let title = |key: &'static str, name: &'static str| at_once(row().key(key)).w_full().h(26.0).px(12.0).center_y().child(t(name, SMALL, faint()));
+    let all = rows(page);
+    // Only who has some of each has to be told which is which
+    let mixed = all.clone().any(is_shared) && !all.clone().all(is_shared);
+    let mut out = vec![];
+    for i in all.clone() {
+        let shared = is_shared(i);
+        if mixed && (i == all.start || shared != is_shared(i - 1)) {
+            if i > all.start {
+                out.push(at_once(rule().key(format!("rule-{i}"))).mt(8.0).mb(4.0));
+            }
+            out.push(if shared { title("shared", tr("em todos os programas", "in every program")) } else { title("own", tr("só no metal", "only in metal")) });
+        }
+        out.push(set(s, i, now));
+    }
+    out
+}
+
+/// What was looked for, under the names of the sections
+fn found_view(s: &Panel, found: &[(usize, Vec<usize>)], now: &mut Settings) -> Vec<El> {
+    let mut out = vec![];
+    for (page, some) in found {
+        out.push(at_once(row().key(format!("found-{page}"))).w_full().h(28.0).mt(6.0).px(12.0).gap(8.0).center_y().child(icon(PAGES[*page].icon, 13.0).color(accent())).child(t(PAGES[*page].name.now(), SMALL, faint())));
+        for &i in some {
+            out.push(if is_big(i) {
+                let name = names(i)[0].now();
+                at_once(row().key(format!("set-{i}"))).role("button").label(name).w_full().h(40.0).px(12.0).center_y().radius(radius() * 0.6).hover_fill(hover())
+                    .on_press(move |s: &mut Panel, tx: &mut Tx| go(s, i, tx)).child(t(name, BODY, if i == s.picked { ink() } else { muted() }).grow(1.0)).child(t("❯", BODY, faint()))
+            } else {
+                set(s, i, now)
+            });
+        }
+    }
+    out
+}
+
+fn settings_view(s: &Panel, (wide, tall): (f32, f32)) -> El {
+    let mut now = settings::now();
+    let side = if wide < 800.0 { ASIDE.1 } else { ASIDE.0 };
+    ONE_ROW.set(wide - side > 580.0);
+    let looks = !s.query.text.trim().is_empty();
+    let found = found(&s.query.text);
+    let page = page_of(s.picked);
+    let (name, about) = if looks { (tr("Resultados", "Results"), tr("Do que você procurou, em todas as seções", "Of what you looked for, in all the sections")) } else { (PAGES[page].name.now(), PAGES[page].about.now()) };
+    let close = at_once(el().key("config-close")).role("button").label(tr("Fechar", "Close")).size(30.0, 30.0).center().radius(radius() * 0.5).hover_fill(raised()).press_scale(0.94)
+        .on_press(|_: &mut Panel, tx: &mut Tx| tx.close_window()).child(icon(&CLOSE, 13.0).color(muted()));
+    let head = row().w_full().pl(28.0).pr(16.0).py(12.0).gap(12.0).center_y()
+        .child(col().min_w(0.0).grow(1.0).gap(2.0).child(t(name, LARGE, ink()).truncate()).child(t(about, SMALL, muted()).truncate())).child(close);
+    // Another section starts at its top
+    let key = if looks { "content-found".to_string() } else { format!("content-{page}") };
+    let content = at_once(col().key(key)).w_full().h(0.0).grow(1.0).px(16.0).py(10.0).gap(6.0).scroll(ScrollSpec::default()).scroll_edge_fade(18.0)
+        .children(if looks { found_view(s, &found, &mut now) } else { page_view(s, page, &mut now) });
+    let problem = settings::problem().map(|why| at_once(col().key("problem")).w_full().px(28.0).py(10.0).gap(2.0)
+        .child(t(tr("não deu para salvar", "couldn't save"), SMALL, accent())).child(t(why, SMALL, muted()).w_full().max_lines(2)));
+    let right = col().w(0.0).grow(1.0).h_full().child(head).child(rule()).child(content).children(problem);
+    row().key("settings").w(wide).h(tall).child(aside(s, side, &found)).child(el().w(1.0).h_full().fill(line())).child(right)
+}
+
+/// The settings over the whole screen, that is still seen behind them: it is what they change
+fn settings_window(s: &Panel, cx: &mut Cx<Panel>) -> El {
+    let [x, y, wide, tall] = modal(cx.window_size());
+    let panel = el().key("panel").size(wide, tall).fill(bg()).clip_rounded(radius()).on_press(|_: &mut Panel| {})
+        .children(frost::sheet(Place::Settings, (wide, tall))).child(settings_view(s, (wide, tall)));
+    let mut all = el().absolute(x - 2.0, y - 2.0).padding(2.0);
+    let mut out = el().w_full().h_full().on_press(|_: &mut Panel, tx: &mut Tx| tx.close_window());
+    if let Some(e) = s.entrance.as_ref().filter(|_| !cx.is_reduced_motion()) {
+        all = all.live_offset(&e.slide);
+        out = out.live_opacity(&e.fade);
+    }
+    out.fill(Color::BLACK.alpha(0.18)).child(all.child(panel).child(rippled(2.0, 420.0).pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius() + 2.0)))
 }
 
 pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
     let inside = match s.kind {
         Kind::Mixer => mixer(s),
         Kind::Power => power(s),
-        Kind::Settings => settings_view(s),
+        Kind::Settings => return settings_window(s, cx),
         Kind::Quick => quick::view(s),
         Kind::Privacy => privacy::view(s),
-        Kind::Programs(_) => tasks::view(s),
-        Kind::Pet => care::view(s, cx.is_reduced_motion()),
+        Kind::Notices => notices::view(s),
     };
     let panel = col().key("panel").w_full().fill(bg()).clip_rounded(radius()).on_press(|_: &mut Panel| {})
-        .children(frost::sheet(if s.kind == Kind::Settings { Place::Middle } else { Place::Corner }, SIZE)).child(inside);
+        .children(frost::sheet(Place::Corner, SIZE)).child(inside);
     let mut all = el().w_full().padding(2.0);
     if let Some(e) = s.entrance.as_ref().filter(|_| !cx.is_reduced_motion()) {
         all = all.live_opacity(&e.fade).live_offset(&e.slide);
@@ -790,12 +1044,16 @@ pub mod tests {
     use crate::look::film::{at, roll};
     use rune::{App, AppSpec, Env, Runtime};
 
+    /// The settings are over all of it
+    const SCREEN: (f32, f32) = (1280.0, 800.0);
+
     pub fn panel(kind: Kind) -> Runtime<Panel> {
         let state = Panel {
-            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), care: Default::default(), tasks: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
+            hub: Default::default(), mixer: Default::default(), sp: Default::default(), key: SecretInput::empty(), keys: Default::default(), query: TextEdit::new(""), notices: Default::default(), copied: false, flow: Flow::default(), me: None, kind, picked: 0, first: 0, sure: false,
             can_hibernate: false, closed: Instant::now(), seen: 0, entrance: None,
         };
-        let mut rt = App::new(AppSpec::<Panel> { poll: Some(poll), on_key: Some(on_key), ..AppSpec::without_init("panel", SIZE, view) }).with_state(state).headless_runtime(SIZE, Env::default());
+        let size = if kind == Kind::Settings { SCREEN } else { SIZE };
+        let mut rt = App::new(AppSpec::<Panel> { poll: Some(poll), on_key: Some(on_key), ..AppSpec::without_init("panel", size, view) }).with_state(state).headless_runtime(size, Env::default());
         roll(&mut rt, "");
         rt
     }
@@ -860,18 +1118,24 @@ pub mod tests {
         assert_eq!(press(&mut rt, "slider-Espaço entre janelas", 0.001).gap, 0);
         fits(&rt);
 
-        press(&mut rt, "tab-Geral", 0.5);
+        press(&mut rt, "tab-Movimento", 0.5);
         wait(&mut rt);
-        let bunny = format!("set-{}", GENERAL + 1);
-        assert!(!press(&mut rt, &bunny, 0.3).bunny);
-        assert!(press(&mut rt, &bunny, 0.9).bunny);
+        let flow = format!("set-{MOTION}");
+        assert!(!press(&mut rt, &flow, 0.3).flow);
+        assert!(press(&mut rt, &flow, 0.9).flow);
         fits(&rt);
     }
 
-    /// With room to say why it could not be saved
     fn fits(rt: &Runtime<Panel>) {
         let r = at(rt, "settings").unwrap();
-        assert!(r[1] + r[3] < SIZE.1 - 60.0, "{r:?}");
+        let [x, y, w, h] = modal(SCREEN);
+        assert_eq!(r, [x, y, w, h]);
+        // And nothing goes out of its side
+        for e in rt.elements() {
+            if e.key.as_deref().is_some_and(|k| ["set-", "choice-", "slider-", "keys-", "font-", "color-", "bar-", "theme-", "tab-"].iter().any(|p| k.starts_with(p))) {
+                assert!(e.rect[0] >= x && e.rect[0] + e.rect[2] <= x + w, "{:?} {:?}", e.key, e.rect);
+            }
+        }
     }
 
     #[test]
@@ -889,11 +1153,12 @@ pub mod tests {
         key(Key::Down); // The font: the last one is far, and comes to the list
         let last = fonts::all().last().unwrap().name;
         assert_eq!((key(Key::Left).font, key(Key::Right).font, key(Key::Left).font), (last, fonts::OWN, last));
-        for _ in 0..FONT + 3 {
+        for _ in 0..FONT + 1 {
             key(Key::Up);
         }
-        // From the first one up to the last, and over the two pages that the arrows do not change
-        assert_eq!((key(Key::Right).dock.trash, key(Key::Left).dock.trash), (true, false));
+        // From the first one up to the last, that is not changed by the arrows
+        key(Key::Up);
+        assert_eq!((key(Key::Left).updates, key(Key::Right).updates), (false, true));
         assert_eq!(rt.state.first, fonts::all().len() - FONTS);
     }
 
@@ -937,7 +1202,7 @@ pub mod tests {
         // The longest of them are inside of it
         for i in 0..8 {
             let r = at(&rt, &format!("keys-{i}-new")).unwrap();
-            assert!(r[0] + r[2] <= SIZE.0 - 12.0, "{r:?}");
+            assert!(r[1] + r[3] <= SCREEN.1, "{r:?}");
         }
         press(&mut rt, "keys-0-0");
         press(&mut rt, "keys-remove");
@@ -966,6 +1231,89 @@ pub mod tests {
         fits(&rt);
     }
 
+    /// The mark of the scroll goes on fading after the rest has stopped
+    fn wait(rt: &mut Runtime<Panel>) {
+        (0..20).for_each(|_| { rt.frame(1.0 / 60.0); });
+    }
+
+    #[test]
+    fn every_section_has_its_rows() {
+        assert_eq!(SETS.len(), UPDATE + 1);
+        let first = |page: usize| SETS[PAGES[page].first];
+        assert!(PAGES.windows(2).all(|p| p[0].first < p[1].first));
+        assert!(matches!((first(page_of(KEYS)), first(page_of(SPOTIFY)), first(1)), (Set::Keys, Set::Spotify, Set::Font)));
+        assert!(matches!(first(page_of(MIXER)), Set::Choice(n, ..) if n.0 == "Estilo do mixer"));
+        assert!(matches!(first(page_of(CAPTIONS)), Set::Switch(n, ..) if n.0 == "Legendar o que é dito"));
+        assert!(matches!(first(page_of(CAST)), Set::Switch(n, ..) if n.0 == "Mostrar as teclas apertadas"));
+        assert!(matches!(first(page_of(DOCK)), Set::Choice(n, ..) if n.0 == "Posição"));
+        assert!(matches!(first(page_of(TOP)), Set::Switch(n, ..) if n.0 == "Números do computador"));
+        assert!(matches!(first(page_of(GENERAL)), Set::Choice(n, ..) if n.0 == "Idioma / Language"));
+        // All of them open, in small screens and with big letters too
+        settings::change(|s| s.text = settings::TEXT.1);
+        let mut rt = panel(Kind::Settings);
+        for p in &PAGES {
+            rt.update(|s, tx| go(s, p.first, tx));
+            wait(&mut rt);
+            assert!(at(&rt, &format!("set-{}", p.first)).is_some());
+            fits(&rt);
+        }
+        for screen in [(1024.0, 600.0), (853.0, 480.0), (1280.0, 720.0), (3440.0, 1440.0)] {
+            let [x, y, w, h] = modal(screen);
+            assert!(x >= 16.0 && y >= BAR && x + w <= screen.0 && y + h <= screen.1 && w <= ROOM.0 && h <= ROOM.1);
+        }
+    }
+
+    #[test]
+    fn the_search_finds_in_both_languages() {
+        let rows = |q: &str| found(q).into_iter().flat_map(|f| f.1).collect::<Vec<_>>();
+        assert_eq!(rows("").len(), SETS.len() - !sp::there() as usize);
+        assert_eq!(rows("lixeira"), [DOCK + 4]);
+        assert_eq!(rows("recycle"), [DOCK + 4]);
+        // Without accents, and any of the words of what it does
+        assert_eq!(rows("camera"), [TOP + 5]);
+        assert_eq!(rows("derretem"), [MOTION + 3]);
+        // The name of a section brings all of it
+        assert_eq!(rows("legenda"), (CAPTIONS..CAPTIONS + 7).collect::<Vec<_>>());
+        assert!(rows("xyzzy").is_empty());
+
+        let mut rt = panel(Kind::Settings);
+        // Typing looks for it, wherever the settings are
+        for c in "cubo".chars() {
+            rt.update(move |s, tx| { on_key(s, &KeyEvent { key: Key::Text(c.into()), mods: Default::default() }, tx); });
+        }
+        wait(&mut rt);
+        let cube = format!("set-{}", MOTION + 4);
+        let r = at(&rt, &cube).unwrap();
+        assert!(at(&rt, "color-Azul").is_none() && at(&rt, "tab-Movimento").is_some() && at(&rt, "tab-Dock").is_none());
+        rt.pointer_move(r[0] + 60.0, r[1] + 20.0);
+        rt.pointer_down(r[0] + 60.0, r[1] + 20.0);
+        rt.frame(1.0 / 60.0);
+        rt.pointer_up(r[0] + 60.0, r[1] + 20.0);
+        rt.frame(1.0 / 60.0);
+        assert!(!settings::now().cube);
+        // Escape forgets it, and the section of what was changed is there
+        rt.update(|s, tx| { on_key(s, &KeyEvent { key: Key::Escape, mods: Default::default() }, tx); });
+        wait(&mut rt);
+        assert!(rt.state.query.text.is_empty() && at(&rt, "tab-Dock").is_some() && at(&rt, &format!("set-{MOTION}")).is_some());
+    }
+
+    #[test]
+    fn the_mixer_has_its_page() {
+        let mut rt = panel(Kind::Settings);
+        rt.update(|s, tx| go(s, MIXER, tx));
+        wait(&mut rt);
+        for (n, style) in lava::STYLES.iter().enumerate().rev() {
+            let r = at(&rt, &format!("choice-{}", style.0)).unwrap();
+            rt.pointer_move(r[0] + 20.0, r[1] + 10.0);
+            rt.pointer_down(r[0] + 20.0, r[1] + 10.0);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(r[0] + 20.0, r[1] + 10.0);
+            rt.frame(1.0 / 60.0);
+            assert_eq!(settings::now().mixer, n);
+        }
+        assert!(at(&rt, "slider-Psicodelia").is_some() && at(&rt, "mixer-open").is_some());
+    }
+
     #[test]
     fn the_dock_has_its_page() {
         let mut rt = panel(Kind::Settings);
@@ -979,7 +1327,7 @@ pub mod tests {
             rt.frame(1.0 / 60.0);
             settings::now().dock
         };
-        assert!(at(&rt, "choice-À direita").is_none());
+        assert!(at(&rt, "choice-À direita").is_none() && page_of(DOCK) == 4);
         press(&mut rt, "tab-Dock", 0.5);
         assert!(at(&rt, "color-Azul").is_none());
         assert_eq!(press(&mut rt, "choice-À direita", 0.5).side, 1);
@@ -990,6 +1338,67 @@ pub mod tests {
         assert!(!press(&mut rt, &format!("set-{}", DOCK + 4), 0.5).trash);
         press(&mut rt, "tab-Cores", 0.5);
         assert!(at(&rt, "color-Azul").is_some());
+    }
+
+    #[test]
+    fn the_keycaster_has_its_page() {
+        let mut rt = panel(Kind::Settings);
+        let press = |rt: &mut Runtime<Panel>, key: &str, share: f32| {
+            let r = at(rt, key).unwrap_or_else(|| panic!("no {key}"));
+            let (x, y) = (r[0] + r[2] * share, r[1] + r[3] / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, y);
+            (0..15).for_each(|_| { rt.frame(1.0 / 60.0); });
+            settings::now().cast
+        };
+        assert!(!press(&mut rt, "tab-Teclas", 0.5).on, "nobody hears the keyboard before being asked to");
+        assert!(press(&mut rt, &format!("set-{CAST}"), 0.5).on);
+        for (n, corner) in settings::CORNERS.iter().enumerate() {
+            assert_eq!(press(&mut rt, &format!("choice-{}", corner.0), 0.5).corner, n);
+        }
+        let place = |i: usize| at(&rt, &format!("choice-{}", settings::CORNERS[i].0)).unwrap();
+        assert!(place(0)[0] < place(1)[0] && place(0)[1] < place(2)[1] && place(1)[0] == place(3)[0]);
+        assert_eq!(press(&mut rt, "slider-Tamanho das teclas", 0.999).size, settings::CAP.1);
+        assert_eq!(press(&mut rt, "slider-Tempo na tela", 0.001).seconds, settings::SECONDS.0);
+        assert_eq!(press(&mut rt, "slider-Linhas do histórico", 0.999).lines, settings::LINES.1);
+        assert!(press(&mut rt, &format!("set-{}", CAST + 5), 0.5).quiet);
+        press(&mut rt, &format!("set-{}", CAST + 6), 0.5);
+        assert!(settings::now().accents);
+        fits(&rt);
+    }
+
+    #[test]
+    fn the_captions_have_their_page() {
+        let mut rt = panel(Kind::Settings);
+        let press = |rt: &mut Runtime<Panel>, key: &str, share: f32| {
+            let r = at(rt, key).unwrap_or_else(|| panic!("no {key}"));
+            let (x, y) = (r[0] + r[2] * share, r[1] + r[3] / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.frame(1.0 / 60.0);
+            rt.pointer_up(x, y);
+            (0..15).for_each(|_| { rt.frame(1.0 / 60.0); });
+            settings::now().captions
+        };
+        assert!(!press(&mut rt, "tab-Legenda", 0.5).on, "nobody hears the microphone before being asked to");
+        assert!(press(&mut rt, &format!("set-{CAPTIONS}"), 0.5).on);
+        assert_eq!(press(&mut rt, "choice-Computador", 0.5).source, 1);
+        for (n, name) in settings::SPOKEN.iter().enumerate() {
+            assert_eq!(press(&mut rt, &format!("choice-{}-{}", CAPTIONS + 2, name.0), 0.5).spoken, n);
+        }
+        for (n, name) in settings::TARGETS.iter().enumerate() {
+            let c = press(&mut rt, &format!("choice-{}-{}", CAPTIONS + 3, name.0), 0.5);
+            assert_eq!((c.target, c.spoken), (n, settings::SPOKEN.len() - 1));
+        }
+        assert!(!press(&mut rt, &format!("set-{}", CAPTIONS + 4), 0.5).original);
+        assert_eq!(press(&mut rt, "slider-Tamanho da legenda", 0.999).size, settings::LETTERS.1);
+        assert!(press(&mut rt, &format!("set-{}", CAPTIONS + 6), 0.5).top);
+        settings::change(|s| s.text = settings::TEXT.1);
+        rt.update(|_, tx| tx.request_poll());
+        (0..15).for_each(|_| { rt.frame(1.0 / 60.0); });
+        fits(&rt);
     }
 
     #[test]
@@ -1085,7 +1494,7 @@ pub mod tests {
             rt.pointer_up(x, y);
             rt.frame(1.0 / 60.0);
             fits(&rt);
-            (settings::now().language, PAGES[3].0.now())
+            (settings::now().language, PAGES[page_of(GENERAL)].name.now())
         };
         assert_eq!(press("choice-English"), (2, "General"));
         assert_eq!(press("choice-Português"), (1, "Geral"));

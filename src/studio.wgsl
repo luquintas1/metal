@@ -8,7 +8,6 @@ fn turn(p: vec2<f32>, a: f32) -> vec2<f32> {
     return vec2<f32>(c * p.x + s * p.y, c * p.y - s * p.x);
 }
 
-// The one of the bunny (`bunny.wgsl`), so they match
 fn studio(r: vec3<f32>) -> vec3<f32> {
     let e = r.y + 0.1;
     let sky = 0.26 + 0.6 * exp(-max(e, 0.0) * 3.2) + 0.4 * exp(-max(e, 0.0) * 24.0);

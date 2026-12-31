@@ -1,10 +1,10 @@
-//! The list of the open programs with what each one uses, in the panel and in the spotlight. How they
+//! The list of the open programs with what each one uses, between the charts and in the spotlight. How they
 //! are measured and ended is in `procs.rs`.
 use crate::lang::{Tr, tr};
 use crate::hub::Hub;
 use crate::look::*;
 use crate::metal::metal;
-use crate::panel::{Kind, Panel};
+use crate::charts::{Charts, tint};
 use crate::procs::{self, Guard, Program, Watch};
 use crate::{dock, search};
 use rune::{El, Icon, Key, KeyEvent, Tx, WheelEvent, col, el, icon, row};
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Programs on the list at a time
-const MOST: usize = 12;
+const MOST: usize = 9;
 const ROW: f32 = 44.0;
 /// After this, who was asked to close and did not is asked nicely again
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -43,7 +43,7 @@ enum Next {
 pub struct Page {
     pub watch: Arc<Watch>,
     pub lines: Vec<Line>,
-    by: By,
+    pub by: By,
     /// Folded words
     filter: Vec<String>,
     /// The mouse is over the list, or one was picked: nobody changes places
@@ -61,12 +61,12 @@ pub fn wanted(typed: &str) -> Option<&str> {
 }
 
 /// As the Task Manager writes it
-fn bytes(n: u64) -> String {
+pub fn bytes(n: u64) -> String {
     let mb = n as f64 / (1u64 << 20) as f64;
     if mb < 1000.0 { format!("{mb:.0} MB") } else { format!("{:.1} GB", mb / 1024.0) }
 }
 
-fn percent(share: f32) -> String {
+pub fn percent(share: f32) -> String {
     let n = share * 100.0;
     if n < 0.05 { "0%".into() } else { format!("{n:.1}%") }
 }
@@ -219,21 +219,20 @@ pub fn name(l: &Line, on: bool) -> El {
     t(l.program.name.clone(), if l.program.windows.is_empty() { BODY } else { STRONG }, color)
 }
 
-fn sort(s: &mut Panel, by: By) {
-    s.kind = Kind::Programs(by);
+fn sort(s: &mut Charts, by: By) {
     s.tasks.by = by;
     (s.tasks.touched, s.tasks.first, s.picked, s.sure) = (false, 0, 0, false);
     s.tasks.arrange(false);
 }
 
-fn pick(s: &mut Panel, i: usize) {
+pub fn pick(s: &mut Charts, i: usize) {
     if s.picked != i || !s.tasks.touched {
         (s.picked, s.sure, s.tasks.touched) = (i, false, true);
     }
     s.tasks.first = s.tasks.first.min(i).max((i + 1).saturating_sub(MOST));
 }
 
-pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub fn on_key(s: &mut Charts, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let n = s.tasks.lines.len();
     tx.instant();
     match ev.key {
@@ -256,7 +255,7 @@ pub fn on_key(s: &mut Panel, ev: &KeyEvent, tx: &mut Tx) -> bool {
     true
 }
 
-fn line_of(s: &Panel, i: usize, l: &Line) -> El {
+fn line_of(s: &Charts, i: usize, l: &Line) -> El {
     let (page, p) = (&s.tasks, &l.program);
     let on = page.touched && i == s.picked;
     let (about, loud) = page.about(l, on && s.sure, tr("de novo", "again"));
@@ -265,31 +264,33 @@ fn line_of(s: &Panel, i: usize, l: &Line) -> El {
     // What has to be read takes the place of the number that matters less
     let words = col().min_w(0.0).grow(1.0).gap(3.0).child(line(name(l, on), Some(number(l, page.by, true))))
         .child(line(t(about, SMALL, if loud { accent() } else { faint() }), (!loud).then(|| number(l, other, false))));
+    // The one it has in the charts
+    let mark = el().size(4.0, 22.0).radius(2.0).children(s.color(&p.key).map(|c| el().size(4.0, 22.0).radius(2.0).fill(tint(Some(c)))));
     // The place of the button stays, so the numbers are one under the other
     let end = el().key(format!("end-{i}")).size(24.0, 24.0).radius(radius() * 0.4).center();
     let end = match page.next(l) {
         Next::Nothing => end,
         next => end.role("button").label(format!("{}: {}", if next == Next::Close { tr("Fechar", "Close") } else { tr("Forçar o fim", "Force to end") }, p.name)).hover_fill(raised())
-            .on_press(move |s: &mut Panel| {
+            .on_press(move |s: &mut Charts| {
                 pick(s, i);
                 s.tasks.press(i, &mut s.sure, false);
             })
             .child(icon(&CLOSE, 10.0).color(if next == Next::Force && page.was_asked(&p.key) { accent() } else { faint() })),
     };
     let out = at_once(row().key(format!("program-{i}"))).role("option").label(p.name.clone()).w_full().h(ROW).pl(10.0).pr(5.0).gap(10.0).center_y().radius(radius() * 0.5)
-        .on_press(move |s: &mut Panel| pick(s, i))
-        .child(dock::picture(&s.hub, &p.icon, &p.name, 20.0).opacity(if l.gone { 0.35 } else { 1.0 })).child(words).child(end);
+        .on_press(move |s: &mut Charts| pick(s, i))
+        .child(mark).child(dock::picture(&s.hub, &p.icon, &p.name, 20.0).opacity(if l.gone { 0.35 } else { 1.0 })).child(words).child(end);
     if on { out.fill(raised()).child(metal(0.0).absolute(0.0, 12.0).size(3.0, 20.0).radius(1.5)) } else { out.hover_fill(hover()) }
 }
 
-pub fn view(s: &Panel) -> El {
-    let (x, page) = (s.hub.snap(), &s.tasks);
+pub fn view(s: &Charts) -> El {
+    let (x, page) = (&s.snap, &s.tasks);
     // The same numbers as in the rings
     let tab = |by: By, sign: &'static Icon, name: Tr, share: f32| {
         let on = page.by == by;
         let color = if on { ink() } else { muted() };
         let out = at_once(row().key(format!("by-{}", name.0))).role("tab").label(tr!("Ordenar por {}", "Sort by {}", name.now().to_lowercase())).w(0.0).grow(1.0).h(32.0).px(8.0).gap(6.0).center_y().radius(radius() * 0.5)
-            .on_press(move |s: &mut Panel| sort(s, by))
+            .on_press(move |s: &mut Charts| sort(s, by))
             .child(icon(sign, 13.0).color(color)).child(t(name.now(), BODY, color).min_w(0.0).grow(1.0).truncate()).child(t(format!("{:.0}%", share * 100.0), STRONG, color));
         if on { out.fill(raised()) } else { out.hover_fill(hover()) }
     };
@@ -297,13 +298,13 @@ pub fn view(s: &Panel) -> El {
         .child(tab(By::Cpu, &CHIP, Tr::same("CPU"), x.cpu.last().copied().unwrap_or(0.0))).child(tab(By::Memory, &MEMORY, Tr("Memória", "Memory"), x.memory));
     let high = MOST as f32 * ROW;
     let mut list = el().key("programs").role("listbox").w_full().h(high).hit()
-        .on_hover_change(|s: &mut Panel, on, _: &mut Tx| {
+        .on_hover_change(|s: &mut Charts, on, _: &mut Tx| {
             s.tasks.over = on;
             if !on && !s.sure {
                 (s.tasks.touched, s.picked) = (false, 0);
             }
         })
-        .on_wheel(|s: &mut Panel, e: WheelEvent, _: &mut Tx| {
+        .on_wheel(|s: &mut Charts, e: WheelEvent, _: &mut Tx| {
             let last = s.tasks.lines.len().saturating_sub(MOST);
             s.tasks.first = if e.dy < 0.0 { s.tasks.first + 3 } else { s.tasks.first.saturating_sub(3) }.min(last);
             true
@@ -327,9 +328,7 @@ pub fn view(s: &Panel) -> El {
 
 /// For the pictures: one that did not want to close, and another that asks before it does
 #[cfg(debug_assertions)]
-pub fn pretend(s: &mut Panel, by: By) {
-    s.kind = Kind::Programs(by);
-    s.tasks.pretend(by, "");
+pub fn pretend(s: &mut Charts) {
     s.tasks.asked.push((r"c:\p\mpv.exe".into(), Instant::now()));
     let i = s.tasks.lines.iter().position(|l| l.program.name == "Firefox").unwrap_or(0);
     pick(s, i);
@@ -339,8 +338,8 @@ pub fn pretend(s: &mut Panel, by: By) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::look::film::{at, roll};
-    use crate::panel::{SIZE, tests::panel};
+    use crate::charts::{SIZE, tests::charts};
+    use crate::look::film::at;
     use rune::Runtime;
 
     fn page(by: By) -> Page {
@@ -447,19 +446,16 @@ mod tests {
         assert_eq!([0.0, 0.0004, 0.083, 1.0].map(percent), ["0%", "0%", "8.3%", "100.0%"]);
     }
 
-    fn tasks() -> Runtime<Panel> {
-        let mut rt = panel(Kind::Programs(By::Cpu));
-        rt.update(|s, _| s.tasks.pretend(By::Cpu, ""));
-        roll(&mut rt, "");
-        rt
+    fn tasks() -> Runtime<Charts> {
+        charts(By::Cpu, SIZE)
     }
 
     #[test]
     fn the_keys_choose_and_the_order_waits() {
         let mut rt = tasks();
-        let key = |rt: &mut Runtime<Panel>, key| {
+        let key = |rt: &mut Runtime<Charts>, key| {
             rt.key(KeyEvent { key, mods: Default::default() });
-            roll(rt, "");
+            rt.frame(1.0 / 60.0);
         };
         // Nothing is closed by a key that comes before choosing
         key(&mut rt, Key::Delete);
@@ -471,14 +467,14 @@ mod tests {
         key(&mut rt, Key::Delete);
         assert_eq!(rt.state.tasks.asked.len(), 1);
         key(&mut rt, Key::Right);
-        assert!(rt.state.kind == Kind::Programs(By::Memory) && !rt.state.tasks.touched);
+        assert!(rt.state.tasks.by == By::Memory && !rt.state.tasks.touched);
         assert_eq!(names(&rt.state.tasks)[0], "Firefox");
     }
 
     #[test]
     fn the_mouse_holds_the_list_and_ends_one() {
         let mut rt = tasks();
-        let wait = |rt: &mut Runtime<Panel>| (0..30).for_each(|_| { rt.frame(1.0 / 60.0); });
+        let wait = |rt: &mut Runtime<Charts>| (0..30).for_each(|_| { rt.frame(1.0 / 60.0); });
         // Also with the biggest letters
         crate::settings::change(|s| s.text = crate::settings::TEXT.1);
         rt.update(|_, _| {});

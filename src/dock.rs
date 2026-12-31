@@ -10,7 +10,7 @@ use crate::metal::{Flow, bright, rippled};
 use crate::place::{PAD, Screen};
 use crate::settings::{self, BOTTOM};
 use crate::menu::{self, Menu};
-use crate::{corners, frost, sys, themes, wm};
+use crate::{corners, frost, melt, sys, themes, wm};
 use rune::{Anim, AnimExt, AppHandle, Cx, El, PointerEvent, PointerPress, Spring, SurfaceFit, Tx, Waker, WindowHandle, col, el, row};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -105,6 +105,7 @@ pub fn poll(s: &mut Dock, clock: f64, tx: &mut Tx) -> bool {
             s.flow.stir();
             animate(tx);
         }
+        melt::spots(s.screen.at, spots(s));
         draw |= moved || icons != s.icons || old.settings != s.snap.settings || old.trash != s.snap.trash;
     }
     for due in [s.settle, s.jump.as_ref().map(|j| j.due)].into_iter().flatten() {
@@ -116,13 +117,31 @@ pub fn poll(s: &mut Dock, clock: f64, tx: &mut Tx) -> bool {
 
 /// Goes to a window, also when it is in another workspace
 pub fn go(snap: &Snap, handle: isize) {
-    match snap.wm.as_ref().and_then(|wm| wm.windows.iter().find(|w| w.0 == handle)) {
-        Some((_, id, _)) => wm::command(format!("focus --container-id {id}")),
+    let id = snap.wm.as_ref().and_then(|wm| wm.windows.iter().find(|w| w.0 == handle)).map(|w| w.1.clone());
+    let reach = move || match &id {
+        Some(id) => wm::command(format!("focus --container-id {id}")),
         None => sys::focus(handle),
+    };
+    if !melt::back(handle, reach.clone()) {
+        reach();
     }
 }
 
-fn press(s: &mut Dock, key: &str, tx: &mut Tx) {
+/// Where the icons are on the screen, in pixels, for the windows that melt into them
+fn spots(s: &Dock) -> Vec<(Vec<isize>, RECT)> {
+    let (r, k) = (s.screen.window(), s.screen.scale as f32);
+    let size = ((r.right - r.left) as f32 / k, (r.bottom - r.top) as f32 / k);
+    let items = items(s);
+    let row = row_of(&items, if settings::now().dock.side == BOTTOM { size.0 } else { size.1 }, None);
+    let px = |n: f32| (n * k).round() as i32;
+    items.iter().zip(&row.spots).filter_map(|(item, &spot)| {
+        let Item::App(a) = item else { return None };
+        let [x, y, w, h] = put(size, spot, (PAD, spot.1));
+        Some((a.windows.clone(), RECT { left: r.left + px(x), top: r.top + px(y), right: r.left + px(x + w), bottom: r.top + px(y + h) }))
+    }).collect()
+}
+
+pub fn press(s: &mut Dock, key: &str, tx: &mut Tx) {
     if key == TRASH {
         return sys::open("shell:RecycleBinFolder", "");
     }
@@ -137,7 +156,7 @@ fn press(s: &mut Dock, key: &str, tx: &mut Tx) {
         }
         // The one that was used last
         None => go(&snap, snap.by_use(&app.windows)[0]),
-        Some(_) if app.windows.len() == 1 => sys::minimize(snap.focused),
+        Some(_) if app.windows.len() == 1 => if !melt::away(snap.focused) { sys::minimize(snap.focused) },
         Some(i) => go(&snap, app.windows[(i + 1) % app.windows.len()]),
     }
 }

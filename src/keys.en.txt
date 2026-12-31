@@ -15,12 +15,18 @@
 #   mode NAME             only the keys in [NAME] work, until `mode`
 #   off                   stops taking care of the windows (`/windows` turns it on again)
 #   mic                   mutes the microphone, or turns it on again
+#   programs              the charts of what each program uses
+#   notices               the notification center
+#   captions              what is being said, written and translated
+#   mixer                 the sound of each program, in liquid metal
 #   run PROGRAM ...       no quotes around the path
 #   shot                  screenshot. Works even when the windows are left alone
+#   record                records the screen, and stops. Always works too
+#   record mic            the same, with the microphone
 
 alt+h alt+left = focus left
 alt+l alt+right = focus right
-alt+k alt+up = focus up
+alt+up = focus up
 alt+j alt+down = focus down
 
 alt+shift+h alt+shift+left = move left
@@ -84,6 +90,12 @@ alt+shift+e = off
 alt+enter = run wt
 alt+e = run explorer
 alt+shift+s = shot
+alt+shift+g = record
+alt+shift+m = record mic
+alt+k = programs
+alt+n win+a = notices
+alt+shift+t = captions
+alt+v = mixer
 
 [resize]
 h left = width -2
