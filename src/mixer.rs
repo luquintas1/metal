@@ -10,7 +10,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, S_OK};
-use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
+use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioMeterInformation};
 use windows::Win32::Media::Audio::*;
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, STGM_READ};
@@ -150,6 +150,8 @@ fn device() -> windows::core::Result<IMMDevice> {
 /// Each program that has sound: its key, its path and its volume. A program can have several
 fn sessions(device: &IMMDevice) -> windows::core::Result<Vec<(String, String, ISimpleAudioVolume)>> {
     let mut out = vec![];
+    // Who only hears, for the big mixer and the captions, is there as if it played
+    let me = std::env::current_exe().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
     unsafe {
         let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
         let all = manager.GetSessionEnumerator()?;
@@ -159,12 +161,18 @@ fn sessions(device: &IMMDevice) -> windows::core::Result<Vec<(String, String, IS
                 continue;
             }
             let path = if session.IsSystemSoundsSession() == S_OK { SYSTEM.into() } else { session.GetProcessId().map(path_of).unwrap_or_default() };
-            if let (false, Ok(volume)) = (path.is_empty(), session.cast()) {
+            if let (false, Ok(volume)) = (path.is_empty() || path.to_lowercase() == me, session.cast()) {
                 out.push((path.to_lowercase(), path, volume));
             }
         }
     }
     Ok(out)
+}
+
+/// How loud each program is right now, for who asks many times in a second (`pulse.rs`)
+pub fn meters() -> Vec<(String, IAudioMeterInformation)> {
+    let all = device().and_then(|d| sessions(&d)).unwrap_or_default();
+    all.into_iter().filter_map(|(key, _, volume)| Some((key, volume.cast().ok()?))).collect()
 }
 
 pub fn path_of(pid: u32) -> String {

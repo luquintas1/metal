@@ -1,5 +1,6 @@
 //! Metal's own screenshots, on Alt+Shift+S (`shot` in `keys.txt`): the screen freezes, and an area,
 //! a window or a whole monitor of it goes to the clipboard. What is seen meanwhile is in `still.rs`.
+//! With T, what goes there is the text in it (`words.rs`).
 //!
 //! It has to feel instant, so there is no Rune here: plain windows wait hidden, one for each
 //! monitor, and are filled with GDI. Copying the screen is most of the time, and with BitBlt it takes
@@ -9,9 +10,9 @@
 //! Its thread has nothing to do until the shortcut. The big pictures only exist while it is open.
 use crate::lang::tr;
 use crate::keys::{self, Do};
-use crate::still::{self, Cut, Paper, Still};
+use crate::still::{self, Aim, Cut, Paper, Still};
 use crate::toasts::{Feed, Toast};
-use crate::sys;
+use crate::{record, sys, words};
 use rune::Pixels;
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -32,11 +33,13 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForMonitor, MDT_EFFECTIVE_DPI, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
-use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::{DROPFILES, FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 const CF_DIB: u32 = 8;
+const CF_UNICODETEXT: u32 = 13;
+const CF_HDROP: u32 = 15;
 
 // ---- What was taken ----
 
@@ -52,12 +55,12 @@ static LAST: Mutex<Option<Arc<Shot>>> = Mutex::new(None);
 /// Of its notifications. Windows counts its own from 1
 const FIRST: u32 = 0xf0f0_0000;
 
-/// Whether a notification is about a screenshot, and not from Windows
+/// Whether a notification is about a screenshot or a recording, and not from Windows
 pub fn mine(id: u32) -> bool {
     id & 0xffff_0000 == FIRST
 }
 
-fn new_id() -> u32 {
+pub fn new_id() -> u32 {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     FIRST | NEXT.fetch_add(1, Ordering::Relaxed) & 0xffff
 }
@@ -68,7 +71,7 @@ pub fn thumb(id: u32) -> Option<Pixels> {
 }
 
 fn says(id: u32, title: String, body: &str) -> Toast {
-    Toast { id, app: String::new(), name: tr("Foto da tela", "Screenshot").into(), title, body: body.into() }
+    Toast { id, app: String::new(), name: tr("Foto da tela", "Screenshot").into(), title, body: body.into(), ..Default::default() }
 }
 
 fn small_picture(cut: &Cut) -> Pixels {
@@ -100,7 +103,7 @@ fn small(cut: &Cut, (wide, tall): (i32, i32)) -> (u32, u32, Vec<u8>) {
 }
 
 /// With what Windows has for it. Needs COM
-fn png(cut: &Cut) -> windows::core::Result<Vec<u8>> {
+pub fn png(cut: &Cut) -> windows::core::Result<Vec<u8>> {
     unsafe {
         let all: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
         let out = CreateStreamOnHGlobal(HGLOBAL::default(), true)?;
@@ -176,9 +179,27 @@ fn png_format() -> u32 {
     *FORMAT.get_or_init(|| unsafe { RegisterClipboardFormatW(w!("PNG")) })
 }
 
-/// The picture at once, and the PNG only promised (`WM_RENDERFORMAT`): it is still to be made, and
-/// giving it later would be one more change for who keeps a history of the clipboard
-fn hand(owner: HWND, picture: HGLOBAL) -> bool {
+/// A file, as the Explorer copies it
+fn drop_files(path: &Path) -> Option<HGLOBAL> {
+    use std::os::windows::ffi::OsStrExt;
+    const START: usize = size_of::<DROPFILES>();
+    // The list ends with an empty one
+    let name: Vec<u8> = path.as_os_str().encode_wide().chain([0, 0]).flat_map(u16::to_le_bytes).collect();
+    global(START + name.len(), |to| {
+        let header = DROPFILES { pFiles: START as u32, fWide: true.into(), ..Default::default() };
+        to[..START].copy_from_slice(unsafe { std::slice::from_raw_parts(&header as *const _ as *const u8, START) });
+        to[START..].copy_from_slice(&name);
+    })
+}
+
+fn text(text: &str) -> Option<HGLOBAL> {
+    let bytes: Vec<u8> = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    global(bytes.len(), |to| to.copy_from_slice(&bytes))
+}
+
+/// A picture goes at once, and its PNG is only promised (`WM_RENDERFORMAT`): it is still to be made,
+/// and giving it later would be one more change for who keeps a history of the clipboard
+fn hand(owner: HWND, format: u32, picture: HGLOBAL) -> bool {
     unsafe {
         // Another program may be reading it
         let start = Instant::now();
@@ -190,8 +211,10 @@ fn hand(owner: HWND, picture: HGLOBAL) -> bool {
             std::thread::sleep(Duration::from_millis(5));
         }
         let _ = EmptyClipboard();
-        let _ = SetClipboardData(png_format(), HANDLE::default());
-        let done = SetClipboardData(CF_DIB, HANDLE(picture.0)).is_ok();
+        if format == CF_DIB {
+            let _ = SetClipboardData(png_format(), HANDLE::default());
+        }
+        let done = SetClipboardData(format, HANDLE(picture.0)).is_ok();
         if !done {
             let _ = GlobalFree(picture);
         }
@@ -306,16 +329,21 @@ struct Open {
     /// The key that went down. It only counts when it goes up: if held, the program that comes back
     /// would get it again and again
     key: u16,
+    /// It is for a recording: with the microphone, or not
+    film: Option<bool>,
 }
 
 impl Open {
     /// Freezes the screen. `show` puts a window over a monitor when its picture is ready
-    fn new(windows: &[HWND], show: impl Fn(HWND, &RECT, &mut dyn FnMut()), mut step: impl FnMut(&str)) -> Option<Open> {
+    fn new(windows: &[HWND], show: impl Fn(HWND, &RECT, &mut dyn FnMut()), film: Option<bool>, mut step: impl FnMut(&str)) -> Option<Open> {
         let (screens, mouse) = (monitors(), mouse());
         if windows.is_empty() {
             return None;
         }
-        let still = Still::new(&screens, standing(), mouse)?;
+        let mut still = Still::new(&screens, standing(), mouse)?;
+        if film.is_some() {
+            still.redden();
+        }
         let most = |side: fn(&RECT) -> i32| screens.iter().map(|s| side(&s.0)).max().unwrap_or(0);
         let back = Paper::new(most(|r| r.right - r.left), most(|r| r.bottom - r.top))?;
         let windows = windows.iter().copied().zip(screens.iter().map(|s| s.0)).collect::<Vec<_>>();
@@ -324,7 +352,7 @@ impl Open {
         let at = still.screens[still.screen()].0;
         let mut order = windows.clone();
         order.sort_by_key(|w| w.1 != at);
-        let mut open = Open { still, back, windows, before: unsafe { GetForegroundWindow() }, key: 0 };
+        let mut open = Open { still, back, windows, before: unsafe { GetForegroundWindow() }, key: 0, film };
         let (send, ready) = channel();
         let (dc, all, areas) = (open.still.shot.dc.0 as isize, open.still.all, order.iter().map(|w| w.1).collect::<Vec<_>>());
         std::thread::scope(|s| {
@@ -405,6 +433,8 @@ const SHOOT: u32 = WM_APP + 1;
 const BIND: u32 = WM_APP + 2;
 const GAME: u32 = WM_APP + 3;
 const LEAVE: u32 = WM_APP + 4;
+const RECORDING: u32 = WM_APP + 5;
+const READ: u32 = WM_APP + 6;
 
 #[derive(Default)]
 struct State {
@@ -415,8 +445,10 @@ struct State {
     promised: Option<Arc<Shot>>,
     game: bool,
     /// Shortcuts that are registered, and the times it could not be done
-    keys: i32,
+    keys: Vec<Do>,
     tries: u32,
+    /// Around what is being recorded
+    frame: Option<HWND>,
 }
 
 thread_local!(static STATE: RefCell<State> = Default::default());
@@ -429,8 +461,20 @@ fn tell(message: u32, what: usize) {
 }
 
 /// From the shortcuts of a mode, which belong to `tiler.rs`
-pub fn shoot() {
-    tell(SHOOT, 0);
+pub fn shoot(what: &Do) {
+    tell(SHOOT, match what { Do::Record(false) => 1, Do::Record(true) => 2, _ => 0 });
+}
+
+/// A recording has started or ended
+pub fn recording() {
+    tell(RECORDING, 0);
+}
+
+static FILE: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+/// Puts a recording in the clipboard, with the next `recording`
+pub fn copy_file(path: PathBuf) {
+    *FILE.lock().unwrap() = Some(path);
 }
 
 /// While a game is in front the keys are the game's
@@ -448,20 +492,20 @@ pub fn rebind() {
 
 /// The ones that are always there, whether or not Metal takes care of the windows
 pub fn always(key: &keys::Key) -> bool {
-    key.what == Do::Shot && key.mode.is_empty()
+    matches!(key.what, Do::Shot | Do::Record(_)) && key.mode.is_empty()
 }
 
 fn bind(owner: HWND, again: bool) {
     let wanted: Vec<keys::Key> = keys::now().keys.iter().filter(|k| always(k)).cloned().collect();
     STATE.with_borrow_mut(|s| unsafe {
-        (0..s.keys).for_each(|i| { let _ = UnregisterHotKey(owner, i); });
-        s.keys = 0;
+        (0..s.keys.len()).for_each(|i| { let _ = UnregisterHotKey(owner, i as i32); });
+        s.keys.clear();
         let _ = KillTimer(owner, 1);
         s.tries = if again { s.tries + 1 } else { 0 };
-        if s.game {
-            return;
-        }
-        s.keys = wanted.len() as i32;
+        // What was started before the game can still be stopped
+        let stops = record::on();
+        let wanted: Vec<keys::Key> = wanted.into_iter().filter(|k| !s.game || stops && k.what != Do::Shot).collect();
+        s.keys = wanted.iter().map(|k| k.what.clone()).collect();
         let mut busy = false;
         for (i, k) in wanted.iter().enumerate() {
             busy |= RegisterHotKey(owner, i as i32, HOT_KEY_MODIFIERS(k.mods) | MOD_NOREPEAT, k.code).is_err();
@@ -503,7 +547,16 @@ fn register() {
     }
 }
 
-fn open() {
+/// The same keys start a recording and stop it
+fn act(what: Do) {
+    match what {
+        Do::Record(_) if record::on() => record::stop(),
+        Do::Record(mic) => open(Some(mic)),
+        _ => open(None),
+    }
+}
+
+fn open(film: Option<bool>) {
     let windows = STATE.with_borrow_mut(|s| {
         while s.windows.len() < monitors().len() {
             let Some(w) = window() else { break };
@@ -512,7 +565,7 @@ fn open() {
         s.open.is_none().then(|| s.windows.clone())
     });
     let Some(windows) = windows else { return };
-    let Some(open) = Open::new(&windows, show, |_| {}) else { return };
+    let Some(open) = Open::new(&windows, show, film, |_| {}) else { return };
     let first = open.windows[open.still.screen().min(open.windows.len() - 1)].0;
     // The mouse went on moving
     STATE.with_borrow_mut(|s| s.open.insert(open).change(|still| still.move_to(mouse())));
@@ -535,18 +588,106 @@ fn leave() {
 /// Copies `part` and closes
 fn take(owner: HWND, part: impl FnOnce(&Still) -> RECT) {
     let Some(open) = STATE.with_borrow_mut(|s| s.open.take()) else { return };
-    let cut = open.still.cut(&part(&open.still));
-    open.close();
+    let part = part(&open.still);
     let Some(feed) = STATE.with_borrow(|s| s.feed.clone()) else { return };
+    if let Some(mic) = open.film {
+        open.close();
+        let screens: Vec<RECT> = open.still.screens.iter().map(|s| s.0).collect();
+        if let Some(area) = crate::grab::fit(&part, &screens) {
+            record::start(area, mic, feed);
+        }
+        return;
+    }
+    let cut = open.still.cut(&part);
+    open.close();
     let Some(cut) = cut else { return };
+    if open.still.aim() == Aim::Words {
+        std::thread::spawn(move || read(&feed, cut));
+        return;
+    }
     // The promise made before ends here: it is told by `WM_DESTROYCLIPBOARD`
-    if !dib(&cut).is_some_and(|picture| hand(owner, picture)) {
-        return feed.show(says(new_id(), tr("Não deu para copiar", "Couldn't copy it").into(), tr("Outro programa está usando a área de transferência", "Another program is using the clipboard")), Instant::now());
+    if !dib(&cut).is_some_and(|picture| hand(owner, CF_DIB, picture)) {
+        return feed.show(busy(), Instant::now());
     }
     drop(open);
     let shot = Arc::new(Shot { id: new_id(), thumb: small_picture(&cut), png: OnceLock::new() });
     STATE.with_borrow_mut(|s| s.promised = Some(shot.clone()));
     std::thread::spawn(move || after(&feed, &shot, cut));
+}
+
+fn busy() -> Toast {
+    says(new_id(), tr("Não deu para copiar", "Couldn't copy it").into(), tr("Outro programa está usando a área de transferência", "Another program is using the clipboard"))
+}
+
+/// What was read, on its way to the clipboard
+static TEXT: Mutex<Option<String>> = Mutex::new(None);
+
+/// Finds the text of a picture. Without any, what was copied before stays
+fn read(feed: &Feed, cut: Cut) {
+    sys::init_com();
+    let (title, body) = match words::read(&cut) {
+        Ok(text) if !text.is_empty() => {
+            *TEXT.lock().unwrap() = Some(text);
+            return tell(READ, 0);
+        }
+        Ok(_) => (tr("Nenhum texto encontrado", "No text found"), tr("Tente uma área maior em volta dele", "Try a bigger area around it")),
+        Err(_) => (tr("Não deu para ler o texto", "Couldn't read the text"), tr("Veja se o seu idioma está instalado no Windows, com o reconhecimento de texto", "See if your language is installed in Windows, with its text recognition")),
+    };
+    feed.show(says(new_id(), title.into(), body), Instant::now());
+}
+
+/// The clipboard belongs to the window of this thread
+fn copy_text(owner: HWND) {
+    let Some(found) = TEXT.lock().unwrap().take() else { return };
+    let Some(feed) = STATE.with_borrow(|s| s.feed.clone()) else { return };
+    let done = text(&found).is_some_and(|memory| hand(owner, CF_UNICODETEXT, memory));
+    feed.show(if done { says(new_id(), tr("Texto copiado", "Text copied").into(), &found.replace("\r\n", " ")) } else { busy() }, Instant::now());
+}
+
+/// What changes when a recording starts or ends: its frame, the keys and the clipboard
+fn follow_recording(owner: HWND) {
+    if let Some(old) = STATE.with_borrow_mut(|s| s.frame.take()) {
+        let _ = unsafe { DestroyWindow(old) };
+    }
+    // Around a whole monitor nobody would see it
+    let new = record::area().filter(|a| !monitors().iter().any(|m| still::common(&m.0, a) == m.0)).and_then(|a| frame(&a));
+    STATE.with_borrow_mut(|s| s.frame = new);
+    bind(owner, false);
+    let file = FILE.lock().unwrap().take();
+    if let Some(memory) = file.and_then(|path| drop_files(&path)) {
+        hand(owner, CF_HDROP, memory);
+    }
+}
+
+/// A red line around this area. It is out of it, so it is never in the video, and the mouse goes through
+fn frame(area: &RECT) -> Option<HWND> {
+    const CLASS: PCWSTR = w!("MetalRecording");
+    const THICK: i32 = 2;
+    unsafe extern "system" fn proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(hwnd, message, w, l) }
+    }
+    let (wide, tall) = still::size(area);
+    unsafe {
+        let instance = GetModuleHandleW(None).ok()?;
+        let [_, r, g, b] = record::RED.to_be_bytes();
+        // Only the first time does something
+        static BRUSH: OnceLock<isize> = OnceLock::new();
+        BRUSH.get_or_init(|| {
+            let brush = CreateSolidBrush(COLORREF(u32::from_le_bytes([r, g, b, 0])));
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: instance.into(), lpszClassName: CLASS, hbrBackground: brush, ..Default::default() });
+            brush.0 as isize
+        });
+        let how = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED;
+        let hwnd = CreateWindowExW(how, CLASS, None, WS_POPUP, area.left - THICK, area.top - THICK, wide + 2 * THICK, tall + 2 * THICK, None, None, instance, None).ok()?;
+        let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);
+        let (around, inside) = (CreateRectRgn(0, 0, wide + 2 * THICK, tall + 2 * THICK), CreateRectRgn(THICK, THICK, wide + THICK, tall + THICK));
+        CombineRgn(around, around, inside, RGN_DIFF);
+        let _ = DeleteObject(inside);
+        // From here on it belongs to the window
+        SetWindowRgn(hwnd, around, false);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        Some(hwnd)
+    }
 }
 
 /// The biggest small picture, in pixels
@@ -570,7 +711,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
     let owner = HWND(OWNER.load(Ordering::Acquire) as _);
     let done = LRESULT(0);
     match message {
-        WM_HOTKEY | SHOOT => open(),
+        WM_HOTKEY => {
+            let what = STATE.with_borrow(|s| s.keys.get(w.0).cloned());
+            what.into_iter().for_each(act);
+        }
+        SHOOT => act(match w.0 { 1 => Do::Record(false), 2 => Do::Record(true), _ => Do::Shot }),
+        RECORDING => follow_recording(hwnd),
+        READ => copy_text(hwnd),
         BIND => bind(hwnd, false),
         WM_TIMER => bind(hwnd, true),
         GAME => {
@@ -628,7 +775,13 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, w: WPARAM, l: LP
         // When it goes up, or the program under it would get that and open its menu
         WM_RBUTTONUP => leave(),
         // Alt may still be held, from the shortcut
-        WM_KEYDOWN | WM_SYSKEYDOWN => STATE.with_borrow_mut(|s| if let Some(o) = &mut s.open { o.key = w.0 as u16 }),
+        WM_KEYDOWN | WM_SYSKEYDOWN => STATE.with_borrow_mut(|s| if let Some(o) = &mut s.open {
+            o.key = w.0 as u16;
+            // It closes nothing, so it does not have to wait to go up. Held, it repeats
+            if w.0 as u16 == VK_T.0 && l.0 >> 30 & 1 == 0 {
+                o.change(Still::turn);
+            }
+        }),
         WM_KEYUP | WM_SYSKEYUP => {
             let key = STATE.with_borrow_mut(|s| s.open.as_mut().map(|o| std::mem::take(&mut o.key)));
             match VIRTUAL_KEY(w.0 as u16) {
@@ -697,7 +850,7 @@ pub fn save(feed: &Arc<Feed>, id: u32) {
 
 // ---- To see it without a screen ----
 
-/// `metal --shot out.png [janela|arrastar|dois] [theme]`: the frozen screen over a made-up picture
+/// `metal --shot out.png [janela|arrastar|dois|texto] [theme]`: the frozen screen over a made-up picture
 #[cfg(debug_assertions)]
 pub fn draw_to(args: &[String]) {
     sys::init_com();
@@ -714,6 +867,9 @@ pub fn draw_to(args: &[String]) {
         still.move_to(if scene == "dois" { (-420, 380) } else { (420, 300) });
         still.press();
         still.move_to((1240, 660));
+    }
+    if scene == "texto" {
+        still.turn();
     }
     let (wide, tall) = still::size(&still.all);
     let mut paper = Paper::new(wide, tall).unwrap();
@@ -821,7 +977,7 @@ mod tests {
         let send = |hwnd: HWND, message: u32, w: usize, (x, y): (i32, i32)| unsafe { SendMessageW(hwnd, message, WPARAM(w), LPARAM(((y as u16 as isize) << 16) | x as u16 as isize)) };
         let is_open = || STATE.with_borrow(|s| s.open.is_some());
         for end in [(WM_RBUTTONUP, 0), (WM_KEYUP, VK_ESCAPE.0 as usize)] {
-            let open = Open::new(&windows, far, |_| {}).unwrap();
+            let open = Open::new(&windows, far, None, |_| {}).unwrap();
             let (hwnd, area) = *open.windows.last().unwrap();
             let all = open.still.all;
             STATE.with_borrow_mut(|s| s.open = Some(open));
@@ -839,6 +995,12 @@ mod tests {
             assert!(unsafe { GetUpdateRect(hwnd, Some(&mut dirty), false) }.as_bool() || area == all);
             let _ = unsafe { UpdateWindow(hwnd) };
             assert!(!unsafe { GetUpdateRect(hwnd, None, false) }.as_bool());
+            // T goes to the text, and only once while it is held
+            let aim = || STATE.with_borrow(|s| s.open.as_ref().unwrap().still.aim());
+            send(hwnd, WM_KEYDOWN, VK_T.0 as usize, (0, 0));
+            send(hwnd, WM_KEYDOWN, VK_T.0 as usize, (0, 0x4000));
+            send(hwnd, WM_KEYUP, VK_T.0 as usize, (0, 0));
+            assert!(aim() == Aim::Words && is_open());
             // A key that was already down before does not count
             send(hwnd, WM_KEYUP, VK_ESCAPE.0 as usize, (0, 0));
             assert!(is_open());
@@ -848,6 +1010,50 @@ mod tests {
         }
         assert_eq!(sys::foreground(), front, "the keyboard stayed where it was");
         assert!(windows.iter().all(|w| unsafe { DestroyWindow(*w) }.is_ok()));
+    }
+
+    #[test]
+    fn the_text_ends_with_a_zero() {
+        let memory = text("ã\r\nb").unwrap();
+        let units = unsafe { std::slice::from_raw_parts(GlobalLock(memory) as *const u16, 5) };
+        assert_eq!(units, [0xe3, 13, 10, 98, 0]);
+        unsafe { let _ = GlobalUnlock(memory); let _ = GlobalFree(memory); }
+    }
+
+    #[test]
+    fn a_file_goes_as_the_explorer_copies_it() {
+        let memory = drop_files(Path::new(r"C:\ã.mp4")).unwrap();
+        let bytes = unsafe { std::slice::from_raw_parts(GlobalLock(memory) as *const u8, 20 + 10 * 2) };
+        assert_eq!((bytes[0], bytes[16]), (20, 1));
+        let name: Vec<u16> = bytes[20..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        assert_eq!(String::from_utf16_lossy(&name), "C:\\ã.mp4\0\0");
+        unsafe { let _ = GlobalUnlock(memory); let _ = GlobalFree(memory); }
+    }
+
+    /// Shows it for a moment, and looks at the screen: `cargo test the_frame -- --ignored`
+    #[test]
+    #[ignore]
+    fn the_frame_is_only_around() {
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let area = RECT { left: 300, top: 300, right: 700, bottom: 600 };
+        let front = sys::foreground();
+        let hwnd = frame(&area).unwrap();
+        unsafe {
+            let mut m = MSG::default();
+            for _ in 0..10 {
+                while PeekMessageW(&mut m, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&m);
+                }
+                let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+            }
+            let screen = GetDC(None);
+            let red = |x, y| GetPixel(screen, x, y).0 == u32::from_be_bytes([0, record::RED as u8, (record::RED >> 8) as u8, (record::RED >> 16) as u8]);
+            let (edge, inside) = ([(299, 450), (700, 450), (500, 299), (500, 600)].map(|p| red(p.0, p.1)), [(300, 450), (699, 450), (500, 300), (500, 599)].map(|p| red(p.0, p.1)));
+            ReleaseDC(None, screen);
+            let _ = DestroyWindow(hwnd);
+            assert_eq!((edge, inside), ([true; 4], [false; 4]));
+        }
+        assert_eq!(sys::foreground(), front);
     }
 
     /// Reads the screen into memory and forgets it. Its windows are far from the monitors and never
@@ -875,7 +1081,7 @@ mod tests {
                 draw();
                 let _ = ValidateRect(hwnd, None);
             };
-            let mut open = Open::new(&windows, far, |what| {
+            let mut open = Open::new(&windows, far, None, |what| {
                 n += 1;
                 note(format!("{n}. {what}, since the key"), ms(start));
             }).unwrap();

@@ -1,6 +1,7 @@
 //! `/nvim`: a project in Neovide, the window of its own for Neovim. The projects are the folders with a `.git`.
 use crate::lang::tr;
-use crate::search::{Action, Found, Item, by_name};
+use crate::search::{Action, Found, Item, by_name, folders};
+use crate::files::Files;
 use crate::render::Row;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -54,7 +55,7 @@ pub fn by_use(projects: &mut [Item]) {
 }
 
 /// The projects, then the other folders with that name, then Neovim by itself
-pub fn search(projects: &[Item], files: &[Item], usage: &HashMap<String, u32>, wanted: &str, home: &Path, max: usize) -> Vec<Found> {
+pub fn search(projects: &[Item], files: &Files, usage: &HashMap<String, u32>, wanted: &str, home: &Path, max: usize) -> Vec<Found> {
     let row = |item: &Item, path: &Path, bold| Found {
         row: Row { title: item.name.clone(), sub: crate::search::place(path, home), icon: "dir:".into(), bold },
         action: Action::Nvim(Some(path.to_path_buf())),
@@ -66,10 +67,10 @@ pub fn search(projects: &[Item], files: &[Item], usage: &HashMap<String, u32>, w
         }
     }
     if !wanted.is_empty() {
-        for (item, bold) in by_name(files.iter().filter(|f| f.folder), usage, wanted, max - 1) {
+        for (item, bold) in folders(files, usage, wanted, max - 1) {
             let Action::File(path) = &item.action else { continue };
             if out.len() < max - 1 && !out.iter().any(|f| f.action == Action::Nvim(Some(path.clone()))) {
-                out.push(row(item, path, bold));
+                out.push(row(&item, path, bold));
             }
         }
     }
@@ -126,14 +127,13 @@ mod tests {
 
     #[test]
     fn projects_come_before_folders() {
-        let item = |p: &str, project: bool| {
+        let item = |p: &str| {
             let path = PathBuf::from(p);
             let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            Item { folded: fold(&name), name, action: if project { Action::Nvim(Some(path)) } else { Action::File(path) }, folder: true, exe: String::new() }
+            Item { folded: fold(&name), name, action: Action::Nvim(Some(path)), folder: true, exe: String::new() }
         };
-        let projects = [item(r"C:\u\new", true), item(r"C:\u\dotfiles\metal", true), item(r"C:\u\old", true)];
-        let mut files = vec![item(r"C:\u\Metalúrgica", false), item(r"C:\u\dotfiles\metal", false)];
-        files.push(Item { folder: false, ..item(r"C:\u\metal.txt", false) });
+        let projects = [item(r"C:\u\new"), item(r"C:\u\dotfiles\metal"), item(r"C:\u\old")];
+        let files = crate::files::tests::files(r"C:\u", &[(r"C:\u\Metalúrgica", true), (r"C:\u\dotfiles\metal", true), (r"C:\u\metal.txt", false)]);
         let rows = |q: &str, usage: &[(&str, u32)], max| -> Vec<_> {
             let usage = usage.iter().map(|(k, n)| (k.to_string(), *n)).collect();
             search(&projects, &files, &usage, q, Path::new(r"C:\u"), max).into_iter().map(|f| (f.row.title, f.row.sub)).collect()

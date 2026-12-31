@@ -6,6 +6,8 @@
 //! slider would write them for each pixel.
 use crate::fonts;
 use crate::lang::{self, Tr, tr};
+use crate::lava;
+use crate::switch;
 use crate::themes::{self, THEMES};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -24,8 +26,14 @@ pub struct Settings {
     pub bar: u32, // The color of the bar, the dock and the island, or `OF_THEME`
     pub font: &'static str,
     pub text: u32, // How big the letters are, in %
-    pub bunny: bool,
     pub flow: bool,
+    pub pointer: bool, // The mouse pointer is of metal too
+    pub intro: bool, // The planet that melts into the logo when Metal opens
+    pub melt: bool, // Windows melt into the dock when minimized, and stretch when maximized
+    pub cube: bool, // The monitor turns, as a block of metal, to show another workspace
+    pub switch: usize, // Alt+Tab, in `switch::STYLES`
+    pub slide: bool, // Windows glide to their new places (`slide.rs`)
+    pub buttons: bool, // The three of the window in use are drops of metal (`buttons.rs`)
     pub numbers: bool,
     pub island: bool,
     pub toasts: bool, // The notifications are shown by Metal, and not by Windows
@@ -36,7 +44,12 @@ pub struct Settings {
     pub updates: bool, // Metal asks GitHub for new versions, and installs them when it opens
     pub language: usize, // In `LANGUAGES`
     pub copies: bool, // What is copied can be found again in the spotlight, until Metal closes
+    pub accents: bool, // A letter that is held shows its accents (`accents.rs`)
+    pub mixer: usize, // In `lava::STYLES`
+    pub rave: u32, // How many colors the mixer has beside the ones of the programs, in %
     pub dock: Dock,
+    pub cast: Cast,
+    pub captions: Captions,
 }
 
 /// Where the dock is and how it behaves
@@ -47,6 +60,60 @@ pub struct Dock {
     pub zoom: u32,   // How much they grow under the mouse, in %
     pub hide: bool,  // Only comes when the mouse touches its edge of the screen
     pub trash: bool,
+}
+
+/// The keys that are pressed, on the screen (`cast.rs`)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cast {
+    pub on: bool,
+    pub corner: usize, // In `CORNERS`
+    pub size: u32,     // Of a key
+    pub seconds: u32,  // How long they stay
+    pub lines: u32,    // How many shortcuts, or pieces of text, are seen at once
+    pub quiet: bool,   // Only the shortcuts, and not what is typed
+}
+
+/// What is said, written on the screen (`captions.rs`)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Captions {
+    pub on: bool,       // Never saved: Metal does not open the microphone by itself
+    pub source: usize,  // In `SOURCES`
+    pub spoken: usize,  // In `SPOKEN`
+    pub target: usize,  // In `TARGETS`
+    pub original: bool, // What was said is there too, and not only the translation
+    pub size: u32,      // Of the letters
+    pub top: bool,
+}
+
+pub const SOURCES: [Tr; 2] = [Tr("Microfone", "Microphone"), Tr("Computador", "Computer")];
+const SOURCE_NAMES: [&str; 2] = ["microphone", "computer"];
+pub const SPOKEN: [Tr; 8] = [
+    Tr("Automático", "Automatic"), Tr("Português", "Portuguese"), Tr("Inglês", "English"), Tr("Espanhol", "Spanish"), Tr("Francês", "French"), Tr("Alemão", "German"), Tr("Italiano", "Italian"), Tr("Japonês", "Japanese"),
+];
+/// As the model of the speech knows them, and as they are in `metal.json`
+pub const SPOKEN_CODES: [&str; 8] = ["auto", "pt-BR", "en-US", "es-US", "fr-FR", "de-DE", "it-IT", "ja-JP"];
+pub const TARGETS: [Tr; 8] = [
+    Tr("Não traduzir", "Do not translate"), Tr("Português", "Portuguese"), Tr("Inglês", "English"), Tr("Espanhol", "Spanish"), Tr("Francês", "French"), Tr("Alemão", "German"), Tr("Italiano", "Italian"), Tr("Japonês", "Japanese"),
+];
+/// The same for the translator
+pub const TARGET_NAMES: [&str; 8] = ["", "Brazilian Portuguese", "English", "Spanish", "French", "German", "Italian", "Japanese"];
+
+impl Default for Captions {
+    fn default() -> Self {
+        Captions { on: false, source: 0, spoken: 1, target: 2, original: true, size: 24, top: false }
+    }
+}
+
+/// The corners of the screen, from left to right and from top to bottom
+pub const CORNERS: [Tr; 4] = [
+    Tr("Superior esquerda", "Top left"), Tr("Superior direita", "Top right"), Tr("Inferior esquerda", "Bottom left"), Tr("Inferior direita", "Bottom right"),
+];
+const CORNER_NAMES: [&str; 4] = ["top-left", "top-right", "bottom-left", "bottom-right"];
+
+impl Default for Cast {
+    fn default() -> Self {
+        Cast { on: false, corner: 2, size: 44, seconds: 3, lines: 3, quiet: false }
+    }
 }
 
 /// The sides of the screen, as they are called on the screen and in `metal.json`
@@ -62,7 +129,7 @@ impl Default for Dock {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, bunny: true, flow: true, numbers: true, island: true, toasts: true, privacy: true, tiles: true, ping: true, lyrics: true, updates: true, language: 0, copies: true, dock: Dock::default() }
+        Settings { accent: 0xff9e64, radius: 16, gap: 8, dim: 80, theme: 0, bar: OF_THEME, font: fonts::OWN, text: 100, flow: true, pointer: false, intro: true, melt: true, cube: true, switch: 0, slide: true, buttons: false, numbers: true, island: true, toasts: true, privacy: true, tiles: true, ping: true, lyrics: true, updates: true, language: 0, copies: true, accents: false, mixer: 0, rave: 70, dock: Dock::default(), cast: Cast::default(), captions: Captions::default() }
     }
 }
 
@@ -117,6 +184,14 @@ pub const DIM: (u32, u32) = (40, 100);
 pub const SIZE: (u32, u32) = (32, 72);
 pub const ZOOM: (u32, u32) = (0, 100);
 pub const TEXT: (u32, u32) = (85, 120);
+/// Of the keycaster
+pub const CAP: (u32, u32) = (28, 72);
+pub const SECONDS: (u32, u32) = (1, 10);
+pub const LINES: (u32, u32) = (1, 6);
+/// Of the mixer
+pub const RAVE: (u32, u32) = (0, 100);
+/// Of the captions
+pub const LETTERS: (u32, u32) = (16, 40);
 
 fn read(file: &Path) -> Value {
     let text = std::fs::read_to_string(file).unwrap_or_default();
@@ -140,8 +215,14 @@ fn load(dir: &Path) -> Settings {
         bar: color(&own["bar"]).unwrap_or(old.bar),
         font: own["font"].as_str().filter(|f| fonts::valid(f)).map_or(old.font, fonts::name),
         text: within(&own["text"], old.text, TEXT),
-        bunny: on("bunny", old.bunny),
         flow: on("flow", old.flow),
+        pointer: on("pointer", old.pointer),
+        intro: on("intro", old.intro),
+        melt: on("melt", old.melt),
+        cube: on("cube", old.cube),
+        switch: own["switch"].as_str().and_then(|s| switch::STYLE_NAMES.iter().position(|n| *n == s)).unwrap_or(old.switch),
+        slide: on("slide", old.slide),
+        buttons: on("buttons", old.buttons),
         numbers: on("numbers", old.numbers),
         island: on("island", old.island),
         toasts: on("toasts", old.toasts),
@@ -152,6 +233,9 @@ fn load(dir: &Path) -> Settings {
         updates: on("updates", old.updates),
         language: own["language"].as_str().and_then(|l| lang::NAMES.iter().position(|n| *n == l)).unwrap_or(old.language),
         copies: on("copies", old.copies),
+        accents: on("accents", old.accents),
+        mixer: own["mixer"].as_str().and_then(|s| lava::STYLE_NAMES.iter().position(|n| *n == s)).unwrap_or(old.mixer),
+        rave: within(&own["rave"], old.rave, RAVE),
         dock: {
             let (d, old) = (&own["dock"], old.dock);
             Dock {
@@ -160,6 +244,30 @@ fn load(dir: &Path) -> Settings {
                 zoom: within(&d["zoom"], old.zoom, ZOOM),
                 hide: d["hide"].as_bool().unwrap_or(old.hide),
                 trash: d["trash"].as_bool().unwrap_or(old.trash),
+            }
+        },
+        cast: {
+            let (c, old) = (&own["cast"], old.cast);
+            Cast {
+                on: c["on"].as_bool().unwrap_or(old.on),
+                corner: c["corner"].as_str().and_then(|s| CORNER_NAMES.iter().position(|n| *n == s)).unwrap_or(old.corner),
+                size: within(&c["size"], old.size, CAP),
+                seconds: within(&c["seconds"], old.seconds, SECONDS),
+                lines: within(&c["lines"], old.lines, LINES),
+                quiet: c["quiet"].as_bool().unwrap_or(old.quiet),
+            }
+        },
+        captions: {
+            let (c, old) = (&own["captions"], old.captions);
+            let named = |key: &str, all: &[&str], old: usize| c[key].as_str().and_then(|s| all.iter().position(|n| *n == s)).unwrap_or(old);
+            Captions {
+                on: false,
+                source: named("source", &SOURCE_NAMES, old.source),
+                spoken: named("spoken", &SPOKEN_CODES, old.spoken),
+                target: named("target", &TARGET_NAMES, old.target),
+                original: c["original"].as_bool().unwrap_or(old.original),
+                size: within(&c["size"], old.size, LETTERS),
+                top: c["top"].as_bool().unwrap_or(old.top),
             }
         },
     }
@@ -258,12 +366,16 @@ fn saver() -> Sender<()> {
 
 fn save(dir: &Path, new: Settings) -> Result<(), String> {
     let old = load(dir);
-    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.bunny, s.flow, s.numbers, s.island, s.toasts, s.tiles, (s.ping, s.lyrics, s.updates, s.copies, s.privacy, s.language), s.dock);
+    let own = |s: &Settings| (s.theme, s.bar, s.font, s.text, s.flow, s.numbers, s.island, s.toasts, s.tiles, (s.ping, s.lyrics, s.updates, s.copies, s.privacy, s.language, s.pointer, s.intro, s.melt, s.cube, s.slide, s.buttons), (s.switch, s.dock, s.accents, s.mixer, s.rave), (s.cast, Captions { on: false, ..s.captions }));
     if own(&old) != own(&new) {
         let d = new.dock;
         let bar = (new.bar != OF_THEME).then(|| format!("#{:06x}", new.bar));
         let dock = json!({ "side": SIDE_NAMES[d.side], "size": d.size, "zoom": d.zoom, "hide": d.hide, "trash": d.trash });
-        let all = json!({ "theme": THEMES[new.theme].name.0, "bar": bar, "font": new.font, "text": new.text, "bunny": new.bunny, "flow": new.flow, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "privacy": new.privacy, "tiles": new.tiles, "ping": new.ping, "lyrics": new.lyrics, "updates": new.updates, "language": lang::NAMES[new.language], "copies": new.copies, "dock": dock });
+        let c = new.cast;
+        let cast = json!({ "on": c.on, "corner": CORNER_NAMES[c.corner], "size": c.size, "seconds": c.seconds, "lines": c.lines, "quiet": c.quiet });
+        let c = new.captions;
+        let captions = json!({ "source": SOURCE_NAMES[c.source], "spoken": SPOKEN_CODES[c.spoken], "target": TARGET_NAMES[c.target], "original": c.original, "size": c.size, "top": c.top });
+        let all = json!({ "theme": THEMES[new.theme].name.0, "bar": bar, "font": new.font, "text": new.text, "flow": new.flow, "pointer": new.pointer, "intro": new.intro, "melt": new.melt, "cube": new.cube, "switch": switch::STYLE_NAMES[new.switch], "slide": new.slide, "buttons": new.buttons, "numbers": new.numbers, "island": new.island, "toasts": new.toasts, "privacy": new.privacy, "tiles": new.tiles, "ping": new.ping, "lyrics": new.lyrics, "updates": new.updates, "language": lang::NAMES[new.language], "copies": new.copies, "accents": new.accents, "mixer": lava::STYLE_NAMES[new.mixer], "rave": new.rave, "dock": dock, "cast": cast, "captions": captions });
         let text = serde_json::to_string_pretty(&all).unwrap_or_default();
         std::fs::write(dir.join("metal.json"), text + "\n").map_err(|e| e.to_string())?;
     }
@@ -308,9 +420,9 @@ mod tests {
         let dir = folder("read");
         assert_eq!(load(&dir), Settings::default());
         std::fs::write(dir.join("appearance.json"), "\u{feff}{\"accent\": \"#7ab0ff\", \"radius\": 99, \"gap\": 12, \"dim\": \"x\"}").unwrap();
-        std::fs::write(dir.join("metal.json"), "{\"bunny\": false, \"theme\": \"Nord\", \"dock\": {\"side\": \"right\", \"size\": 500, \"hide\": 1}}").unwrap();
+        std::fs::write(dir.join("metal.json"), "{\"flow\": false, \"theme\": \"Nord\", \"dock\": {\"side\": \"right\", \"size\": 500, \"hide\": 1}}").unwrap();
         let dock = Dock { side: 1, size: SIZE.1, ..Default::default() };
-        assert_eq!(load(&dir), Settings { accent: 0x7ab0ff, radius: 24, gap: 12, theme: themes::find("Nord").unwrap(), bunny: false, dock, ..Default::default() });
+        assert_eq!(load(&dir), Settings { accent: 0x7ab0ff, radius: 24, gap: 12, theme: themes::find("Nord").unwrap(), flow: false, dock, ..Default::default() });
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -322,7 +434,7 @@ mod tests {
             [IO.File]::WriteAllText(\"$PSScriptRoot\\appearance.json\", \"{`\"accent`\": `\"$Accent`\", `\"radius`\": $Radius, `\"gap`\": $Gap, `\"dim`\": $Dim}\")";
         std::fs::write(dir.join("appearance.ps1"), script).unwrap();
         let dock = Dock { side: 1, size: 40, zoom: 0, hide: true, trash: false };
-        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, bunny: false, toasts: false, privacy: false, tiles: false, ping: false, lyrics: false, updates: false, language: 2, copies: false, dock, ..Default::default() };
+        let own = Settings { theme: themes::find("Frosted").unwrap(), bar: 0xff8fc7, font: "Consolas", text: 110, flow: false, pointer: true, intro: false, melt: false, cube: false, switch: 1, slide: false, buttons: true, toasts: false, privacy: false, tiles: false, ping: false, lyrics: false, updates: false, language: 2, copies: false, accents: true, mixer: 1, rave: 30, dock, cast: Cast { on: true, corner: 1, size: 60, seconds: 7, lines: 5, quiet: true }, captions: Captions { on: false, source: 1, spoken: 2, target: 0, original: false, size: 30, top: true }, ..Default::default() };
         save(&dir, own).unwrap();
         assert!(dir.join("metal.json").exists() && !dir.join("appearance.json").exists());
         let all = Settings { accent: 0x00d56e, radius: 4, gap: 0, dim: 100, ..own };
@@ -330,6 +442,17 @@ mod tests {
         assert_eq!(load(&dir), all);
         assert!(save(&dir, Settings { gap: 13, ..all }).unwrap_err().contains("no luck"));
         assert_eq!(load(&dir), all);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_microphone_never_opens_by_itself() {
+        let dir = folder("captions");
+        let on = Settings { captions: Captions { on: true, size: 30, ..Default::default() }, ..Default::default() };
+        save(&dir, on).unwrap();
+        assert_eq!(load(&dir).captions, Captions { size: 30, ..Default::default() });
+        std::fs::write(dir.join("metal.json"), "{\"captions\": {\"on\": true, \"spoken\": \"klingon\", \"target\": \"Japanese\"}}").unwrap();
+        assert_eq!(load(&dir).captions, Captions { target: 7, ..Default::default() });
         std::fs::remove_dir_all(dir).unwrap();
     }
 

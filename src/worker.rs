@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
-const HISTORY: usize = 14;
+const HISTORY: usize = 48;
 
 struct Pin {
     name: String,
@@ -118,6 +118,21 @@ pub fn look() -> Vec<DockApp> {
     dock(&pins(), &pins::now(), &windows, &search::load_apps().unwrap_or_default(), &mut vec![])
 }
 
+/// The windows of now, for `--switch`
+#[cfg(debug_assertions)]
+pub fn look_windows() -> Snap {
+    // The ones that Metal hid are real too: they are in its file
+    let saved = crate::tiler::saved();
+    let windows: Vec<Window> = sys::windows(&|h| saved.iter().any(|s| s.0 == h)).into_iter().map(|handle| {
+        let (app_id, exe) = open::owner(HWND(handle as _));
+        Window { handle, title: sys::title(HWND(handle as _)), app_id, exe }
+    }).collect();
+    let dock = dock(&pins(), &pins::now(), &windows, &search::load_apps().unwrap_or_default(), &mut vec![]);
+    let recent = windows.iter().map(|w| w.handle).collect();
+    let wm = Wm { windows: saved.into_iter().map(|(h, space)| (h, h.to_string(), space)).collect(), ..Default::default() };
+    Snap { windows, dock, recent, wm: Some(wm), ..Default::default() }
+}
+
 pub type SharedIndex = Arc<RwLock<Arc<Index>>>;
 
 /// Names of programs and files. Files change all the time, so they are listed again now and then
@@ -157,10 +172,18 @@ impl Cover {
         // and with anything over it a game is slower
         for (i, (monitor, window)) in hub.handles.lock().unwrap().iter().enumerate() {
             // They are not all there from the start
-            self.hidden.resize(self.hidden.len().max(i + 1), false);
-            let hide = full.contains(monitor);
+            // With an opening (`intro.rs`) they begin hidden
+            self.hidden.resize(self.hidden.len().max(i + 1), crate::intro::planned());
+            let hide = full.contains(monitor) || crate::intro::holds();
             if std::mem::replace(&mut self.hidden[i], hide) != hide {
                 window.set_visible(!hide);
+            }
+        }
+        // Any of them that is shown again or raised goes over the others, and an island behind its
+        // bar looks right but never feels the mouse
+        for pair in hub.bars.lock().unwrap().values() {
+            if let [Some(bar), Some(island)] = *pair {
+                sys::keep_under(bar, island);
             }
         }
         if full != self.full {
@@ -170,6 +193,7 @@ impl Cover {
         let game = sys::game(front);
         if std::mem::replace(&mut self.game, game) != game {
             crate::shot::game(game);
+            crate::switch::game(game);
             if let Some(tell) = hub.game.lock().unwrap().as_ref() {
                 let _ = tell.send(game);
             }
@@ -201,6 +225,8 @@ pub fn run(hub: Arc<Hub>, index: SharedIndex, dirty: Sender<()>, events: Receive
                 let extra = snap.cpu.len().saturating_sub(HISTORY);
                 snap.cpu.drain(..extra);
                 snap.memory = sys::memory();
+                snap.memories.push(snap.memory);
+                snap.memories.drain(..snap.memories.len().saturating_sub(HISTORY));
                 (snap.down, snap.up) = meter.net();
                 snap.volume = sys::volume();
                 snap.battery = sys::battery();

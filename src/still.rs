@@ -15,6 +15,19 @@ const ZOOM: f64 = 8.0;
 const PAD: f64 = 8.0;
 const AWAY: f64 = 20.0;
 const HINT: Tr = Tr("Enter: tela  Esc: sair", "Enter: screen  Esc: exit");
+/// What the T key changes to
+const TO_WORDS: Tr = Tr("T: copiar o texto", "T: copy the text");
+const TO_PICTURE: Tr = Tr("T: copiar a imagem", "T: copy the picture");
+
+/// What is done with what is picked
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    Picture,
+    /// The text in it (`words.rs`)
+    Words,
+    /// It will be recorded
+    Film,
+}
 
 pub fn size(r: &RECT) -> (i32, i32) {
     (r.right - r.left, r.bottom - r.top)
@@ -134,7 +147,7 @@ impl Look {
             let dc = CreateCompatibleDC(None);
             let old = SelectObject(dc, font);
             let mut most = SIZE::default();
-            for text in [HINT.now(), "00000 × 00000"] {
+            for text in [HINT.now(), TO_WORDS.now(), TO_PICTURE.now(), &sized(Aim::Words, (99999, 99999))] {
                 let mut size = SIZE::default();
                 let _ = GetTextExtentPoint32W(dc, &text.encode_utf16().collect::<Vec<_>>(), &mut size);
                 most = SIZE { cx: most.cx.max(size.cx), cy: most.cy.max(size.cy) };
@@ -156,10 +169,10 @@ impl Look {
         (points * self.scale).round() as i32
     }
 
-    /// Of the panel with the magnifier and the size
-    fn panel(&self) -> (i32, i32) {
+    /// Of the panel with the magnifier and these lines of text
+    fn panel(&self, lines: i32) -> (i32, i32) {
         let (zoom, pad) = (Look::zoom(self.scale), self.px(PAD));
-        (self.columns * zoom + 2 * pad, LINES * zoom + 3 * pad + 2 * self.high)
+        (self.columns * zoom + 2 * pad, LINES * zoom + 3 * pad + lines * self.high)
     }
 }
 
@@ -183,6 +196,15 @@ pub struct Still {
     /// Where the button went down
     from: Option<(i32, i32)>,
     dragging: bool,
+    aim: Aim,
+}
+
+/// The size of what is picked, and that it is the text, if it is
+fn sized(aim: Aim, (wide, tall): (i32, i32)) -> String {
+    match aim {
+        Aim::Words => tr!("Texto  {wide} × {tall}", "Text  {wide} × {tall}"),
+        _ => format!("{wide} × {tall}"),
+    }
 }
 
 impl Still {
@@ -192,7 +214,26 @@ impl Still {
         let (wide, tall) = size(&all);
         let screens = screens.iter().map(|s| (s.0, Look::new(s.1))).collect();
         let windows = windows.iter().map(|w| common(w, &all)).filter(|w| !empty(w)).collect();
-        Some(Still { all, shot: Paper::new(wide, tall)?, dim: Paper::new(wide, tall)?, screens, windows, mouse, from: None, dragging: false })
+        Some(Still { all, shot: Paper::new(wide, tall)?, dim: Paper::new(wide, tall)?, screens, windows, mouse, from: None, dragging: false, aim: Aim::Picture })
+    }
+
+    /// What is picked will be recorded, and not photographed
+    pub fn redden(&mut self) {
+        self.aim = Aim::Film;
+        self.screens.iter_mut().for_each(|s| s.1.accent = crate::record::RED);
+    }
+
+    pub fn aim(&self) -> Aim {
+        self.aim
+    }
+
+    /// From the picture to the text in it, and back. A recording stays one
+    pub fn turn(&mut self) {
+        self.aim = match self.aim {
+            Aim::Picture => Aim::Words,
+            Aim::Words => Aim::Picture,
+            Aim::Film => Aim::Film,
+        };
     }
 
     /// Makes the darker one of this part
@@ -240,7 +281,7 @@ impl Still {
     /// Beside the mouse, at the side where there is room
     fn panel(&self) -> RECT {
         let (screen, look) = &self.screens[self.screen()];
-        let ((wide, tall), away) = (look.panel(), look.px(AWAY));
+        let ((wide, tall), away) = (look.panel(if self.aim == Aim::Film { 2 } else { 3 }), look.px(AWAY));
         let place = |at: i32, long: i32, end: i32| if at + away + long <= end { at + away } else { at - away - long };
         let (left, top) = (place(self.mouse.0, wide, screen.right).max(screen.left), place(self.mouse.1, tall, screen.bottom).max(screen.top));
         RECT { left, top, right: left + wide, bottom: top + tall }
@@ -303,10 +344,14 @@ impl Still {
                 fill(to, part, &cell, color);
             }
         }
-        let (wide, tall) = size(&picked);
         let y = top + LINES * zoom + pad;
-        write(to, part, (left, y), &format!("{wide} × {tall}"), look, look.ink);
+        write(to, part, (left, y), &sized(self.aim, size(&picked)), look, if self.aim == Aim::Words { look.accent } else { look.ink });
         write(to, part, (left, y + look.high), HINT.now(), look, look.faint);
+        match self.aim {
+            Aim::Picture => write(to, part, (left, y + 2 * look.high), TO_WORDS.now(), look, look.faint),
+            Aim::Words => write(to, part, (left, y + 2 * look.high), TO_PICTURE.now(), look, look.faint),
+            Aim::Film => {}
+        }
     }
 
     pub fn cut(&self, part: &RECT) -> Option<Cut> {
@@ -499,6 +544,19 @@ mod tests {
             assert_eq!(common(&p, &screen), p, "{mouse:?}");
             assert!(!within(&p, mouse), "{mouse:?}");
         }
+    }
+
+    #[test]
+    fn the_key_goes_to_the_text_and_back() {
+        let mut s = two();
+        let panel = s.panel();
+        let aims = [(); 3].map(|_| { s.turn(); s.aim() });
+        assert_eq!((aims, s.panel()), ([Aim::Words, Aim::Picture, Aim::Words], panel));
+        // Not in a recording, whose panel does not speak of it
+        s.redden();
+        s.turn();
+        assert_eq!(s.aim(), Aim::Film);
+        assert!(size(&s.panel()).1 < size(&panel).1);
     }
 
     #[test]

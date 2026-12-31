@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-#[cfg(not(test))]
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 use windows::Win32::Foundation::*;
@@ -42,9 +42,19 @@ pub enum Do {
     Off,
     /// Mutes the microphone, or opens it
     Mic,
+    /// What each program uses (`charts.rs`)
+    Programs,
+    /// The notifications that came before (`notices.rs`)
+    Notices,
+    /// What is being said, on the screen (`captions.rs`)
+    Captions,
+    /// The mixer over the whole screen (`lava.rs`)
+    Mixer,
     Run(String),
     /// Of the screen (`shot.rs`), and not of the windows
     Shot,
+    /// A video of the screen, with the microphone or not (`record.rs`). Again, it stops
+    Record(bool),
     /// Goes to a window, wherever it is
     Reach(Id),
 }
@@ -80,7 +90,12 @@ impl Do {
             "reload" => alone(Do::Reload),
             "off" => alone(Do::Off),
             "mic" => alone(Do::Mic),
+            "programs" => alone(Do::Programs),
+            "notices" => alone(Do::Notices),
+            "captions" => alone(Do::Captions),
+            "mixer" => alone(Do::Mixer),
             "shot" => alone(Do::Shot),
+            "record" => match rest { "" => Some(Do::Record(false)), "mic" => Some(Do::Record(true)), _ => None },
             "mode" => Some(Do::Mode(rest.into())),
             "run" => (!rest.is_empty()).then(|| Do::Run(rest.into())),
             _ => None,
@@ -249,14 +264,102 @@ fn with_shot(text: &str) -> Option<String> {
     Some(format!("{start}{gap}{name}{end}{}", lines.split_off(at).concat()))
 }
 
+/// What had Alt+K before the charts, exactly as it came
+const UP: &str = "alt+k alt+up = focus up";
+
+/// The same for the charts of the processes: Alt+K is theirs, and the focus still goes up with the arrow
+fn with_programs(text: &str) -> Option<String> {
+    let file = read(text);
+    if file.lines.iter().any(|l| l.what == Do::Programs) {
+        return None;
+    }
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let old = file.lines.iter().find(|l| l.mode.is_empty() && lines[l.at].trim_start_matches('\u{feff}').trim_end() == UP);
+    let text = old.map_or(text.into(), |l| write(text, &[(l.at, vec!["alt+up".into()])]));
+    let taken = old.is_none() && file.keys.iter().any(|k| k.mode.is_empty() && Some((k.mods, k.code)) == key("alt+k"));
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // Before the modes: it is for always
+    let mut start: Vec<&str> = text.split_inclusive('\n').collect();
+    let rest = start.split_off(start.iter().position(|l| l.trim().starts_with('[')).unwrap_or(start.len())).concat();
+    let start = start.concat();
+    let gap = if start.is_empty() || start.ends_with('\n') { "" } else { end };
+    Some(format!("{start}{gap}{}{end}{rest}", if taken { "= programs" } else { "alt+k = programs" }))
+}
+
+/// The same for the recorder. Someone who did something else with its keys keeps them
+fn with_record(text: &str) -> Option<String> {
+    let file = read(text);
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let mut new = String::new();
+    for (what, name, action) in [(Do::Record(false), "alt+shift+g", "record"), (Do::Record(true), "alt+shift+m", "record mic")] {
+        if !file.lines.iter().any(|l| l.what == what) {
+            let taken = file.keys.iter().any(|k| k.mode.is_empty() && Some((k.mods, k.code)) == key(name));
+            new += &if taken { format!("= {action}{end}") } else { format!("{name} = {action}{end}") };
+        }
+    }
+    if new.is_empty() {
+        return None;
+    }
+    // Before the modes: it is for always
+    let mut start: Vec<&str> = text.split_inclusive('\n').collect();
+    let rest = start.split_off(start.iter().position(|l| l.trim().starts_with('[')).unwrap_or(start.len())).concat();
+    let start = start.concat();
+    let gap = if start.is_empty() || start.ends_with('\n') { "" } else { end };
+    Some(format!("{start}{gap}{new}{rest}"))
+}
+
+/// The same for the notifications. Of the two keys, somebody may already use one
+fn with_notices(text: &str) -> Option<String> {
+    let file = read(text);
+    if file.lines.iter().any(|l| l.what == Do::Notices) {
+        return None;
+    }
+    let is_free = |name: &&str| !file.keys.iter().any(|k| k.mode.is_empty() && Some((k.mods, k.code)) == key(name));
+    let free: String = ["alt+n", "win+a"].into_iter().filter(is_free).map(|n| format!("{n} ")).collect();
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // Before the modes: it is for always
+    let mut start: Vec<&str> = text.split_inclusive('\n').collect();
+    let rest = start.split_off(start.iter().position(|l| l.trim().starts_with('[')).unwrap_or(start.len())).concat();
+    let start = start.concat();
+    let gap = if start.is_empty() || start.ends_with('\n') { "" } else { end };
+    Some(format!("{start}{gap}{free}= notices{end}{rest}"))
+}
+
+/// The same for the captions
+fn with_captions(text: &str) -> Option<String> {
+    with_one(text, Do::Captions, "alt+shift+t", "captions")
+}
+
+/// The same for the mixer
+fn with_mixer(text: &str) -> Option<String> {
+    with_one(text, Do::Mixer, "alt+v", "mixer")
+}
+
+/// An action with one key, or without any if somebody uses it
+fn with_one(text: &str, what: Do, name: &str, action: &str) -> Option<String> {
+    let file = read(text);
+    if file.lines.iter().any(|l| l.what == what) {
+        return None;
+    }
+    let taken = file.keys.iter().any(|k| k.mode.is_empty() && Some((k.mods, k.code)) == key(name));
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    // Before the modes: it is for always
+    let mut start: Vec<&str> = text.split_inclusive('\n').collect();
+    let rest = start.split_off(start.iter().position(|l| l.trim().starts_with('[')).unwrap_or(start.len())).concat();
+    let start = start.concat();
+    let gap = if start.is_empty() || start.ends_with('\n') { "" } else { end };
+    let line = if taken { format!("= {action}") } else { format!("{name} = {action}") };
+    Some(format!("{start}{gap}{line}{end}{rest}"))
+}
+
 /// Once for each computer: `mark` is there from then on, and who takes the action out stays without it
-fn renew_file(path: &Path, mark: &Path) {
+fn renew_file(path: &Path, mark: &Path, with: fn(&str) -> Option<String>) {
     if mark.exists() {
         return;
     }
     // Who has no file has the one that comes with Metal
     let Ok(text) = std::fs::read_to_string(path) else { return };
-    let done = match with_shot(&text) {
+    let done = match with(&text) {
         Some(new) => std::fs::write(path, new).is_ok(),
         None => true,
     };
@@ -268,7 +371,12 @@ fn renew_file(path: &Path, mark: &Path) {
 
 /// Before anybody reads the file. Only the Metal in use does it, and never the one that draws pictures
 pub fn renew() {
-    renew_file(&path(), &crate::local().join("keys-shot"));
+    renew_file(&path(), &crate::local().join("keys-shot"), with_shot);
+    renew_file(&path(), &crate::local().join("keys-programs"), with_programs);
+    renew_file(&path(), &crate::local().join("keys-record"), with_record);
+    renew_file(&path(), &crate::local().join("keys-notices"), with_notices);
+    renew_file(&path(), &crate::local().join("keys-captions"), with_captions);
+    renew_file(&path(), &crate::local().join("keys-mixer"), with_mixer);
 }
 
 struct Known {
@@ -385,11 +493,24 @@ pub fn mods() -> u32 {
 /// Means nothing to any program
 const NOTHING: VIRTUAL_KEY = VIRTUAL_KEY(0xe8);
 
+/// Presses these, one after the other and with nothing between them, for who hears the keyboard. It can't do it by
+/// itself: Metal hears it in more than one place, what is pressed goes by all of them, and one would wait for another
+/// that waits for it. Windows gives up after 0.3 s for each key, and then never calls that one again
+pub fn press(all: Vec<INPUT>) {
+    static HAND: OnceLock<Mutex<Sender<Vec<INPUT>>>> = OnceLock::new();
+    let start = || {
+        let (send, asked) = channel::<Vec<INPUT>>();
+        std::thread::spawn(move || asked.iter().for_each(|all| { unsafe { SendInput(&all, size_of::<INPUT>() as i32) }; }));
+        Mutex::new(send)
+    };
+    let _ = HAND.get_or_init(start).lock().unwrap_or_else(|e| e.into_inner()).send(all);
+}
+
 /// Alt alone opens the menu of a window, and Win the one of Windows. When the key that came with
 /// them was held back, they need another one
 pub fn not_alone() {
     let nothing = |up| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: NOTHING, dwFlags: up, ..Default::default() } } };
-    unsafe { SendInput(&[nothing(KEYBD_EVENT_FLAGS(0)), nothing(KEYEVENTF_KEYUP)], size_of::<INPUT>() as i32) };
+    press(vec![nothing(KEYBD_EVENT_FLAGS(0)), nothing(KEYEVENTF_KEYUP)]);
 }
 
 /// Waits for one combination, which no other program gets, not even the one that has it as its
@@ -579,18 +700,69 @@ mod tests {
     }
 
     #[test]
+    fn old_files_get_the_charts() {
+        let old = "\u{feff}# mine\r\nalt+k alt+up = focus up\r\n\r\n[resize]\r\nk up = height +2\r\n";
+        let new = with_programs(old).unwrap();
+        assert_eq!(new, "\u{feff}# mine\r\nalt+up = focus up\r\n\r\nalt+k = programs\r\n[resize]\r\nk up = height +2\r\n");
+        assert_eq!((with_programs(&new), read(&new).wrong), (None, None));
+        // Who gave the key something else keeps it, and who has it free gets it
+        assert_eq!(with_programs("alt+k = max").unwrap(), "alt+k = max\n= programs\n");
+        assert_eq!(with_programs("alt+t = max\n").unwrap(), "alt+t = max\nalt+k = programs\n");
+        assert_eq!((with_programs(FIRST.0), with_programs(FIRST.1)), (None, None));
+    }
+
+    #[test]
+    fn old_files_get_the_recorder() {
+        let new = with_record("alt+t = max\r\n[resize]\r\nh = width -2\r\n").unwrap();
+        assert_eq!(new, "alt+t = max\r\nalt+shift+g = record\r\nalt+shift+m = record mic\r\n[resize]\r\nh = width -2\r\n");
+        assert_eq!((with_record(&new), read(&new).wrong), (None, None));
+        // Who gave a key something else keeps it, and only what is missing comes
+        assert_eq!(with_record("alt+shift+g = max").unwrap(), "alt+shift+g = max\n= record\nalt+shift+m = record mic\n");
+        assert_eq!(with_record("alt+x = record\n").unwrap(), "alt+x = record\nalt+shift+m = record mic\n");
+        assert_eq!((with_record(FIRST.0), with_record(FIRST.1)), (None, None));
+    }
+
+    #[test]
+    fn old_files_get_the_notifications() {
+        let new = with_notices("alt+t = max\r\n[resize]\r\nh = width -2\r\n").unwrap();
+        assert_eq!(new, "alt+t = max\r\nalt+n win+a = notices\r\n[resize]\r\nh = width -2\r\n");
+        assert_eq!((with_notices(&new), read(&new).wrong), (None, None));
+        assert_eq!(with_notices("alt+n = max").unwrap(), "alt+n = max\nwin+a = notices\n");
+        assert_eq!(with_notices("win+a alt+n = max\n").unwrap(), "win+a alt+n = max\n= notices\n");
+        assert_eq!((with_notices(FIRST.0), with_notices(FIRST.1)), (None, None));
+    }
+
+    #[test]
+    fn old_files_get_the_captions() {
+        let new = with_captions("alt+t = max\r\n[resize]\r\nh = width -2\r\n").unwrap();
+        assert_eq!(new, "alt+t = max\r\nalt+shift+t = captions\r\n[resize]\r\nh = width -2\r\n");
+        assert_eq!((with_captions(&new), read(&new).wrong), (None, None));
+        assert_eq!(with_captions("alt+shift+t = max").unwrap(), "alt+shift+t = max\n= captions\n");
+        assert_eq!((with_captions(FIRST.0), with_captions(FIRST.1)), (None, None));
+    }
+
+    #[test]
+    fn old_files_get_the_mixer() {
+        let new = with_mixer("alt+t = max\n[resize]\nh = width -2\n").unwrap();
+        assert_eq!(new, "alt+t = max\nalt+v = mixer\n[resize]\nh = width -2\n");
+        assert_eq!((with_mixer(&new), read(&new).wrong), (None, None));
+        assert_eq!(with_mixer("alt+v = max").unwrap(), "alt+v = max\n= mixer\n");
+        assert_eq!((with_mixer(FIRST.0), with_mixer(FIRST.1)), (None, None));
+    }
+
+    #[test]
     fn they_get_them_only_once() {
         let dir = std::env::temp_dir().join(format!("metal-renew-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (path, mark) = (dir.join("keys.txt"), dir.join("Metal").join("keys-shot"));
-        renew_file(&path, &mark);
+        renew_file(&path, &mark, with_shot);
         assert!(!path.exists() && !mark.exists(), "there was nothing to change");
         std::fs::write(&path, format!("{OLD}\n")).unwrap();
-        renew_file(&path, &mark);
+        renew_file(&path, &mark, with_shot);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "alt+shift+x = monitor down\nalt+shift+s = shot\n");
         // Who does not want it takes it out, and it does not come back
         std::fs::write(&path, format!("{OLD}\n")).unwrap();
-        renew_file(&path, &mark);
+        renew_file(&path, &mark, with_shot);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{OLD}\n"));
         std::fs::remove_dir_all(&dir).unwrap();
     }

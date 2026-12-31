@@ -49,7 +49,7 @@ pub fn wait() {
 }
 
 /// The visible windows of this program that are over a monitor
-fn mine((left, top): (i32, i32)) -> usize {
+pub fn mine((left, top): (i32, i32)) -> usize {
     unsafe extern "system" fn each(hwnd: HWND, out: LPARAM) -> BOOL {
         unsafe { (*(out.0 as *mut Vec<HWND>)).push(hwnd) };
         true.into()

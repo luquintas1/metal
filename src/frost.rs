@@ -23,8 +23,9 @@ struct Scene {
 /// Where something opens
 #[derive(Clone, Copy, PartialEq)]
 pub enum Place {
-    /// The spotlight, and the settings after it
     Middle,
+    /// The settings, in the middle of the screen. They come after the spotlight, that would be in the picture
+    Settings,
     /// Under the end of the bar
     Corner,
     /// The menu of the dock, from the corner of the monitor, in points
@@ -36,6 +37,7 @@ impl Place {
         match self {
             Place::Middle => crate::spot::SIZE,
             Place::Corner => crate::panel::SIZE,
+            Place::Settings => crate::panel::ROOM,
             Place::At(..) => crate::menu::SIZE,
         }
     }
@@ -48,7 +50,7 @@ struct Shot {
     made: Vec<(u32, Pixels)>,
 }
 
-static SHOT: Mutex<Option<Shot>> = Mutex::new(None);
+static SHOTS: Mutex<Vec<Shot>> = Mutex::new(vec![]);
 /// Where each monitor starts, and its scale
 static SCREENS: OnceLock<Vec<((i32, i32), f64)>> = OnceLock::new();
 
@@ -56,22 +58,25 @@ pub fn screens(all: Vec<((i32, i32), f64)>) {
     let _ = SCREENS.set(all);
 }
 
-/// Before something opens. In the other themes only the middle needs it, because that is where
+/// Before something opens. In the other themes only the settings need it, because that is where
 /// the theme is changed, and nothing waits for it: what opens is still invisible at first
 pub fn shoot(place: Place) {
     let shoot = move || {
         let scene = take(place);
-        *SHOT.lock().unwrap() = scene.map(|scene| Shot { place, scene, made: vec![] });
+        let mut all = SHOTS.lock().unwrap();
+        // The one of the settings waits for them
+        all.retain(|s| s.place != place && s.place == Place::Settings);
+        all.extend(scene.map(|scene| Shot { place, scene, made: vec![] }));
     };
     if themes::now().glass {
         shoot();
-    } else if place == Place::Middle {
+    } else if place == Place::Settings {
         std::thread::spawn(shoot);
     }
 }
 
 fn take(place: Place) -> Option<Scene> {
-    let (w, h) = place.size();
+    let (mut w, mut h) = place.size();
     unsafe {
         let (mut mouse, mut info) = (POINT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
         GetCursorPos(&mut mouse).ok()?;
@@ -84,6 +89,12 @@ fn take(place: Place) -> Option<Scene> {
         // The same places as in `spot.rs` and `panel.rs`
         let (x, y) = match place {
             Place::Middle => ((r.left + r.right - px(w)) / 2, r.top + px(look::MIDDLE)),
+            Place::Settings => {
+                let screen = ((r.right - r.left) as f64 / scale, (r.bottom - r.top) as f64 / scale);
+                let [x, y, wide, tall] = crate::panel::modal((screen.0 as f32, screen.1 as f32));
+                (w, h) = (wide, tall);
+                (r.left + px(x), r.top + px(y))
+            }
             Place::Corner => (r.right - px(crate::place::right() + 8.0 + w), r.top + px(look::BAR + 8.0)),
             Place::At(x, y) => (r.left + px(x as f32), r.top + px(y as f32)),
         };
@@ -234,8 +245,8 @@ pub fn sheet(place: Place, size: (f32, f32)) -> Option<El> {
     }
     let base = rgb(theme.bg);
     let make = |scene: &Scene| {
-        // The settings are smaller than the spotlight, in the middle of the same picture
-        let left = (place.size().0 - size.0) / 2.0;
+        // Something smaller is in the middle of the picture. The one of the settings is as big as them
+        let left = if place == Place::Settings { 0.0 } else { (place.size().0 - size.0) / 2.0 };
         let columns: Vec<_> = (0..size.0 as usize).map(|x| around(left + x as f32 + 0.5, scene.wide)).collect();
         paint(size.0 as usize, size.1 as usize, |y| {
             let edge = 0.05 * (1.0 - y as f32 / 140.0).max(0.0).powi(2);
@@ -247,8 +258,8 @@ pub fn sheet(place: Place, size: (f32, f32)) -> Option<El> {
             }
         })
     };
-    let mut shot = SHOT.lock().unwrap();
-    let pixels = match shot.as_mut().filter(|s| s.place == place) {
+    let mut shots = SHOTS.lock().unwrap();
+    let pixels = match shots.iter_mut().find(|s| s.place == place) {
         Some(s) => match s.made.iter().find(|m| m.0 == size.0 as u32) {
             Some(made) => made.1.clone(),
             None => {
@@ -258,7 +269,7 @@ pub fn sheet(place: Place, size: (f32, f32)) -> Option<El> {
             }
         },
         None => {
-            drop(shot);
+            drop(shots);
             kept((size.0 as u32, size.1 as u32), || make(&made_up(place.size().0, place.size().1)))
         }
     };
@@ -360,7 +371,7 @@ mod tests {
             let start = std::time::Instant::now();
             shoot(Place::Middle);
             let taken = start.elapsed();
-            assert!(SHOT.lock().unwrap().is_some());
+            assert!(!SHOTS.lock().unwrap().is_empty());
             sheet(Place::Middle, crate::spot::SIZE);
             println!("picture {taken:?}, with the glass {:?}", start.elapsed());
         }

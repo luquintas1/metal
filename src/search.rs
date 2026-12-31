@@ -1,6 +1,7 @@
 //! What can be found: open windows, installed programs, what Windows brings with it, files in the user's folder and calculations.
 use crate::lang::tr;
 use crate::calc;
+use crate::files::{File, Files, Used};
 use crate::open::Open;
 use crate::render::{Image, Row};
 use crate::system::{self, Setting};
@@ -51,7 +52,7 @@ pub struct Found {
 pub struct Index {
     pub apps: Vec<Item>,
     pub settings: Vec<Setting>,
-    pub files: Vec<Item>,
+    pub files: Files,
     /// The folders with a `.git`, the ones used last first
     pub projects: Vec<Item>,
 }
@@ -115,13 +116,17 @@ fn score_word(name: &str, word: &str, loose: bool) -> Option<(i32, Vec<(usize, u
 }
 
 fn score(item: &Item, words: &[String], app: bool) -> Option<(i32, Vec<(usize, usize)>)> {
+    score_folded(&item.folded, words, app)
+}
+
+fn score_folded(folded: &str, words: &[String], app: bool) -> Option<(i32, Vec<(usize, usize)>)> {
     let (mut total, mut marks) = (0, vec![]);
     for w in words {
-        let (points, m) = score_word(&item.folded, w, app)?;
+        let (points, m) = score_word(folded, w, app)?;
         total += points;
         marks.extend(m);
     }
-    Some((total / words.len() as i32 - (item.folded.len() as i32 / 3).min(60), marks))
+    Some((total / words.len() as i32 - (folded.len() as i32 / 3).min(60), marks))
 }
 
 /// By its name, by another name it has, or by words of any of them
@@ -174,6 +179,24 @@ pub fn by_name<'a>(items: impl Iterator<Item = &'a Item>, usage: &HashMap<String
     hits.into_iter().take(max).map(|(_, i, marks)| (i, bold(i, marks))).collect()
 }
 
+/// The same, for the folders among the files
+pub fn folders(files: &Files, usage: &HashMap<String, u32>, name: &str, max: usize) -> Vec<(Item, Vec<(u32, u32)>)> {
+    let words: Vec<String> = fold(name).split_whitespace().map(String::from).collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let known = Used::new(usage);
+    let points = |f: File| score_folded(f.folded, &words, true).map(|(p, marks)| (p + bonus(known.times(files, f)), f.at, marks));
+    let mut hits: Vec<_> = files.iter().filter(|f| f.folder).filter_map(points).collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+    hits.into_iter().take(max).map(|(_, at, marks)| (files.item(at), marks)).map(|(i, marks)| { let bold = bold(&i, marks); (i, bold) }).collect()
+}
+
+/// What was opened before comes first
+fn bonus(times: u32) -> i32 {
+    (times as i32 * 40).min(400)
+}
+
 type Hit = (i32, u8, usize, Vec<(usize, usize)>, usize);
 
 pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query: &str, home: &Path, max: usize) -> Vec<Found> {
@@ -200,18 +223,18 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
             hits.push((points, 2, i, marks, n));
         }
     }
-    let mut add = |items: &'_ [Item], app: bool| {
-        for (i, item) in items.iter().enumerate() {
-            if let Some((mut points, marks)) = score(item, &words, app) {
-                points += if app { 300 } else if item.folder { 20 } else { 0 };
-                points += used(&item.action);
-                hits.push((points, app as u8, i, marks, 0));
+    for (i, item) in index.apps.iter().enumerate() {
+        if let Some((points, marks)) = score(item, &words, true) {
+            hits.push((points + 300 + used(&item.action), 1, i, marks, 0));
+        }
+    }
+    if words.iter().any(|w| w.chars().count() > 1) {
+        let known = Used::new(usage);
+        for f in index.files.iter() {
+            if let Some((points, marks)) = score_folded(f.folded, &words, false) {
+                hits.push((points + if f.folder { 20 } else { 0 } + bonus(known.times(&index.files, f)), 0, f.at, marks, 0));
             }
         }
-    };
-    add(&index.apps, true);
-    if words.iter().any(|w| w.chars().count() > 1) {
-        add(&index.files, false);
     }
     let order = |a: &Hit, b: &Hit| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then(a.2.cmp(&b.2));
     // After the programs, before the files
@@ -236,10 +259,14 @@ pub fn search(index: &Index, open: &[Open], usage: &HashMap<String, u32>, query:
             out.push(Found { row: Row { title: item.name.clone(), sub, icon: w.icon.clone(), bold: bold(item, marks) }, action: item.action.clone() });
             continue;
         }
+        let file;
         let item = match kind {
             3 => index.settings[i].item(),
             1 => &index.apps[i],
-            _ => &index.files[i],
+            _ => {
+                file = index.files.item(i);
+                &file
+            }
         };
         let (sub, icon) = match &item.action {
             Action::File(p) => (place(p, home), icon_key(p, item.folder)),
@@ -309,12 +336,12 @@ pub fn load_apps() -> Result<Vec<Item>> {
 
 /// Names of the files in the user's folder, and the projects among them. Only lists folders: nothing is opened or
 /// fetched from the cloud
-pub fn load_files(home: &Path) -> (Vec<Item>, Vec<Item>) {
+pub fn load_files(home: &Path) -> (Files, Vec<Item>) {
     const SKIP: [&str; 9] = ["appdata", "node_modules", "target", "__pycache__", "venv", "site-packages", "onedrivetemp", "tools", "vendor"];
-    let (mut files, mut projects) = (vec![], vec![]);
+    let (mut files, mut projects) = (Files::new(home), vec![]);
     // Nearest first, so that the limit leaves out only what is deep
-    let mut todo = VecDeque::from([(home.to_path_buf(), 0)]);
-    while let Some((dir, depth)) = todo.pop_front() {
+    let mut todo = VecDeque::from([(home.to_path_buf(), None, 0)]);
+    while let Some((dir, parent, depth)) = todo.pop_front() {
         let Ok(entries) = std::fs::read_dir(&dir) else { continue };
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
@@ -327,21 +354,19 @@ pub fn load_files(home: &Path) -> (Vec<Item>, Vec<Item>) {
             if kind.is_symlink() || name.starts_with(['.', '~', '$']) || folded.starts_with("ntuser.") || folded == "desktop.ini" || folded == "thumbs.db" {
                 continue;
             }
-            if kind.is_dir() {
-                if SKIP.contains(&folded.as_str()) {
-                    continue;
-                }
-                if depth < MAX_DEPTH {
-                    todo.push_back((e.path(), depth + 1));
-                }
+            if kind.is_dir() && SKIP.contains(&folded.as_str()) {
+                continue;
             }
-            files.push(Item { name, folded, action: Action::File(e.path()), folder: kind.is_dir(), exe: String::new() });
-            if files.len() == MAX_FILES {
-                return (files, projects);
+            let at = files.push(parent, &e.file_name(), kind.is_dir());
+            if at.is_none() || files.len() == MAX_FILES {
+                return (files.done(), projects);
+            }
+            if kind.is_dir() && depth < MAX_DEPTH {
+                todo.push_back((e.path(), at, depth + 1));
             }
         }
     }
-    (files, projects)
+    (files.done(), projects)
 }
 
 /// Asks Windows for an icon by its key (see `icon_key`)
@@ -418,6 +443,7 @@ unsafe fn pixels(bmp: HBITMAP) -> Option<Image> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::tests::files;
     fn app(n: &str) -> Item {
         Item { name: n.into(), folded: fold(n), action: Action::App(n.into()), folder: false, exe: String::new() }
     }
@@ -429,7 +455,7 @@ mod tests {
     fn titles(q: &str, usage: &[(&str, u32)]) -> Vec<String> {
         let index = Index {
             apps: vec![app("Visual Studio Code"), app("Calculadora"), app("Configurações"), app("Microsoft Edge"), app("Excel")],
-            files: vec![file(r"C:\u\Documents\Relatório Final.docx"), file(r"C:\u\calculo.xlsx"), file(r"C:\u\recalculo.txt"), file(r"C:\u\ação 🦀 rust.md")],
+            files: files(r"C:\u", &[r"C:\u\Documents\Relatório Final.docx", r"C:\u\calculo.xlsx", r"C:\u\recalculo.txt", r"C:\u\ação 🦀 rust.md"].map(|p| (p, false))),
             ..Default::default()
         };
         let usage = usage.iter().map(|(k, v)| (k.to_string(), *v)).collect();
@@ -475,7 +501,7 @@ mod tests {
         let index = Index {
             apps: vec![app("Task Manager"), app("Firefox"), app("Display Fusion")],
             settings: system::load(),
-            files: (0..20).map(|i| file(&format!(r"C:\u\tela {i}.png"))).collect(),
+            files: files(r"C:\u", &(0..20).map(|i| format!(r"C:\u\tela {i}.png")).collect::<Vec<_>>().iter().map(|p| (p.as_str(), false)).collect::<Vec<_>>()),
             ..Default::default()
         };
         let rows = |q: &str| -> Vec<_> { search(&index, &[], &HashMap::new(), q, Path::new(r"C:\u"), 8).into_iter().map(|f| f.row.title).collect() };

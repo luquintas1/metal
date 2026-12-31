@@ -104,7 +104,7 @@ pub fn setup(s: &mut Island, waker: Waker) {
 }
 
 /// How wide its right side needs it to be. The music is only at the left, and what is in the bar at
-/// the other side, like the bunny, does not have to hide for it
+/// the other side does not have to hide for it
 fn right(s: &Island) -> f32 {
     let w = s.size().0;
     match s.playing() {

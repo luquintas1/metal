@@ -11,7 +11,7 @@ use crate::lang::{Said, Tr};
 use crate::hub::{Wm, Workspace};
 use crate::keys::{self, Do, Key};
 use crate::tree::{Id, Place, Rect, Screen, State, World};
-use crate::{open, place, settings, sys};
+use crate::{cube, open, place, settings, slide, sys};
 use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -124,7 +124,11 @@ mod taken {
         let held = HELD.load(Ordering::Relaxed) == key;
         if !matches!(what.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
             // Who did not hear it go down does not hear it go up
-            return if held { HELD.store(0, Ordering::Relaxed); LRESULT(1) } else { pass() };
+            return if held { crate::cast::hear(what, about); HELD.store(0, Ordering::Relaxed); LRESULT(1) } else { pass() };
+        }
+        // While it is open the letters search
+        if crate::switch::is_open() {
+            return pass();
         }
         let Ok(keys) = KEYS.try_lock() else { return pass() };
         if !keys.iter().any(|k| k.code == key) {
@@ -132,6 +136,8 @@ mod taken {
         }
         let mods = keys::mods();
         let Some(k) = keys.iter().find(|k| (k.code, k.mods) == (key, mods)) else { return pass() };
+        // Nobody else hears of it
+        crate::cast::hear(what, about);
         HELD.store(key, Ordering::Relaxed);
         if !held || k.repeats {
             let _ = unsafe { PostThreadMessageW(THREAD.load(Ordering::Acquire), WM_HOTKEY, WPARAM(k.at), LPARAM(0)) };
@@ -197,6 +203,13 @@ fn win(id: Id) -> HWND {
     HWND(id as _)
 }
 
+/// Hides a window as the workspaces do, for `--switch`
+#[cfg(debug_assertions)]
+pub fn hide(id: Id, on: bool) -> bool {
+    start_com();
+    Views::default().cloak(id, on)
+}
+
 fn cloaked(id: Id) -> bool {
     let mut c = 0u32;
     let _ = unsafe { DwmGetWindowAttribute(win(id), DWMWA_CLOAKED, &mut c as *mut _ as _, 4) };
@@ -205,7 +218,7 @@ fn cloaked(id: Id) -> bool {
 
 /// Windows without the focus let a little of what is behind through
 /// Whether it could not be seen through before
-fn set_alpha(id: Id, alpha: u8) -> bool {
+pub fn set_alpha(id: Id, alpha: u8) -> bool {
     unsafe {
         let ex = GetWindowLongPtrW(win(id), GWL_EXSTYLE);
         if ex & WS_EX_LAYERED.0 as isize == 0 {
@@ -226,7 +239,7 @@ fn set_alpha(id: Id, alpha: u8) -> bool {
 }
 
 /// As it was before us
-fn unveil(id: Id) {
+pub fn unveil(id: Id) {
     unsafe {
         let ex = GetWindowLongPtrW(win(id), GWL_EXSTYLE);
         SetWindowLongPtrW(win(id), GWL_EXSTYLE, ex & !(WS_EX_LAYERED.0 as isize));
@@ -411,6 +424,8 @@ struct Tiler {
     laid: HashMap<Id, Rect>,
     /// A game has the screen, and all the keys
     game: bool,
+    /// The cube is over a monitor, and shows the change by itself
+    turning: bool,
     views: Views,
     front: Id,
     /// When we gave the focus to the desktop, because the workspace is empty
@@ -430,6 +445,15 @@ struct Tiler {
     file: Option<PathBuf>,
 }
 
+/// The monitor that shows another workspace now, and the side it comes from: 1 is the right. `step`: from one to the
+/// next, that after the last one is the first. Two that change places do not turn
+fn turned(was: &[usize], now: &[usize], step: Option<i32>) -> Option<(usize, f32)> {
+    let mut all = was.iter().zip(now).enumerate().filter(|(_, (a, b))| a != b);
+    let (screen, (a, b)) = all.next()?;
+    let right = step.map_or(b > a, |by| by > 0);
+    all.next().is_none().then_some((screen, if right { 1.0 } else { -1.0 }))
+}
+
 /// The monitors as they are now, without the bar and the dock
 fn screens() -> Vec<Screen> {
     let gap = settings::now().gap as f64;
@@ -447,7 +471,7 @@ impl Tiler {
         // What was in other workspaces is still cloaked
         let hidden = world.ids().into_iter().filter(|id| !world.is_shown(*id)).collect();
         Tiler {
-            world, hidden, out, names, seen: HashMap::new(), back: HashMap::new(), alone: HashSet::new(), alpha: HashMap::new(), veiled: HashSet::new(), bare: HashMap::new(), first: HashMap::new(), laid: HashMap::new(), game: false, views: Views::default(),
+            world, hidden, out, names, seen: HashMap::new(), back: HashMap::new(), alone: HashSet::new(), alpha: HashMap::new(), veiled: HashSet::new(), bare: HashMap::new(), first: HashMap::new(), laid: HashMap::new(), game: false, turning: false, views: Views::default(),
             front: 0, emptied: None, dragging: None, keys: vec![], problem: None, mode: String::new(), paused: false, due: None, saved: Default::default(),
             screens, list: sys::windows, rule, file: file(),
         }
@@ -499,13 +523,24 @@ impl Tiler {
             }
             Do::Run(line) => return run(line),
             Do::Mic => return crate::privacy::toggle(),
+            Do::Programs => return crate::charts::summon(),
+            Do::Notices => return crate::notices::summon(),
+            Do::Captions => return crate::captions::toggle(),
+            Do::Mixer => return crate::lava::summon(),
             Do::Off => return settings::change(|s| s.tiles = false),
-            Do::Shot => return crate::shot::shoot(),
+            Do::Shot | Do::Record(_) => return crate::shot::shoot(&what),
             Do::Reload => {
                 self.read_keys();
                 return self.sync();
             }
             // `wm.rs` tells nobody that it can't: at least the window comes to the front
+            // It comes back by itself, as something that the user did
+            Do::Toggle(State::Min) if !self.paused && self.world.focused.is_some_and(|id| id == sys::foreground() && crate::melt::away(id)) => return,
+            // The same order comes again when the window can't be seen, to be done
+            Do::Toggle(state @ (State::Max | State::Full)) if !self.paused && self.world.focused.is_some_and(|id| {
+                let again = Do::Toggle(*state);
+                id == sys::foreground() && !fixed(id) && crate::melt::grow(id, move || tell(again))
+            }) => return,
             Do::Reach(id) if self.paused => return sys::focus(*id),
             _ if self.paused => return,
             _ => {}
@@ -514,6 +549,8 @@ impl Tiler {
         self.look();
         let (screen, old) = (self.world.here(), self.world.focused);
         let rigid = old.is_some_and(fixed);
+        let was: Vec<usize> = (0..self.world.screens.len()).map(|s| self.world.on(s)).collect();
+        let step = if let Do::Next(by) = &what { Some(*by) } else { None };
         let w = &mut self.world;
         match what {
             Do::Width(_) | Do::Height(_) | Do::Toggle(State::Tiled | State::Float | State::Max | State::Full) if rigid => {}
@@ -549,9 +586,13 @@ impl Tiler {
                 self.mode = name;
                 self.bind();
             }
-            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic | Do::Shot => {}
+            Do::Pause | Do::Reload | Do::Run(_) | Do::Off | Do::Mic | Do::Programs | Do::Notices | Do::Captions | Do::Mixer | Do::Shot | Do::Record(_) => {}
         }
+        let now: Vec<usize> = (0..self.world.screens.len()).map(|s| self.world.on(s)).collect();
+        let turns = turned(&was, &now, step).filter(|_| !self.game && !crate::switch::leaps()).map(|(s, side)| (self.names[s], side)).filter(|(at, side)| cube::cover(*at, *side));
+        self.turning = turns.is_some();
         self.apply();
+        self.turning = false;
         if self.world.focused != old || self.world.focused.is_some_and(|f| f != sys::foreground()) {
             self.to_front();
         }
@@ -560,6 +601,9 @@ impl Tiler {
             let _ = unsafe { SetCursorPos(at.0, at.1) };
         }
         self.tell();
+        if let Some((at, _)) = turns {
+            cube::uncover(at);
+        }
     }
 
     /// Gives the focus to the window in use, or to the desktop
@@ -770,6 +814,7 @@ impl Tiler {
         // What comes appears before what goes, or the desktop would blink between them
         places.sort_by_key(|(id, p)| (*p == Place::Away, *id));
         self.save(&places);
+        self.slide(&places, now);
         self.due = None;
         let later = |due: &mut Option<Instant>, at: Instant| *due = Some(due.map_or(at, |d| d.min(at)));
         for (id, place) in places {
@@ -805,6 +850,40 @@ impl Tiler {
         }
         if !self.bare.is_empty() {
             later(&mut self.due, now + BARE);
+        }
+    }
+
+    /// The ones that are about to change places go there gliding (`slide.rs`)
+    fn slide(&self, places: &[(Id, Place)], now: Instant) {
+        if self.turning || self.game || self.dragging.is_some() || !slide::wanted() {
+            return;
+        }
+        for (n, s) in self.world.screens.iter().enumerate() {
+            let on = |r: &Rect| self.world.screen_at(r.middle()) == Some(n);
+            // One that covers the others has nothing gliding behind it
+            if places.iter().any(|(_, p)| matches!(p, Place::Max(r) | Place::Full(r) if on(r))) {
+                continue;
+            }
+            let (mut moves, mut gone) = (vec![], HashSet::new());
+            for (id, place) in places {
+                let r = match place {
+                    Place::Tile(r) | Place::Float(r) if on(r) => *r,
+                    _ => { gone.insert(*id); continue }
+                };
+                // Only the first time that it is asked. One that does not obey would glide again and again
+                let first = self.seen.get(id).filter(|s| s.wanted == *place).is_none_or(|s| s.tries == 0 || (s.done && s.asked.is_none_or(|t| now - t > CALM)));
+                if !first || self.bare.contains_key(id) || crate::melt::holds(*id) || self.matches(*id, place) {
+                    continue;
+                }
+                let is = inner(*id);
+                let comes = iconic(*id) || cloaked(*id) || !on(&is);
+                if comes || zoomed(*id) || slide::far(&is, &r) {
+                    moves.push(slide::Move { id: *id, to: r, comes });
+                }
+            }
+            if moves.iter().any(|m| !m.comes) {
+                slide::go(s.free, moves, gone);
+            }
         }
     }
 
@@ -870,6 +949,11 @@ impl Tiler {
         let low = (settings::now().dim.min(100) * 255 / 100) as u8;
         for id in self.world.ids() {
             if self.world.is_shown(id) {
+                // It has its own reasons not to be seen, and tells when it is over
+                if crate::melt::holds(id) {
+                    self.alpha.remove(&id);
+                    continue;
+                }
                 let tiled = self.world.state(id) == Some(State::Tiled);
                 // Behind the others there would be another window, and not the desktop, to be seen
                 let alpha = if !tiled || Some(id) == self.world.focused { 255 } else { low };
@@ -1014,6 +1098,13 @@ pub fn rescue() {
     }
 }
 
+/// The windows of the Metal in use, and the name of the workspace of each one
+#[cfg(debug_assertions)]
+pub fn saved() -> Vec<(Id, String)> {
+    let all = read_file().and_then(|v| v["world"]["wins"].as_array().cloned()).unwrap_or_default();
+    all.iter().filter_map(|w| Some((w[0].as_i64()? as Id, (w[1].as_u64()? + 1).to_string()))).collect()
+}
+
 /// As it was when Metal ended, if the windows are still there
 fn again(screens: Vec<Screen>) -> Option<World> {
     let v = read_file()?;
@@ -1087,6 +1178,15 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_monitor_turns_to_the_side_of_the_workspace() {
+        assert_eq!(turned(&[0, 1], &[0, 1], None), None);
+        assert_eq!(turned(&[0, 1], &[4, 1], None), Some((0, 1.0)));
+        assert_eq!(turned(&[0, 4], &[0, 2], None), Some((1, -1.0)));
+        assert_eq!(turned(&[8, 1], &[0, 1], Some(1)), Some((0, 1.0)), "after the last one comes the first");
+        assert_eq!(turned(&[0, 1], &[1, 0], None), None);
+    }
 
     #[test]
     fn finds_the_folders() {

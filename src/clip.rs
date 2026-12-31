@@ -709,7 +709,7 @@ fn press_paste() {
         let far = matches!(key, VK_RMENU | VK_RCONTROL | VK_LWIN | VK_RWIN);
         let flags = if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) } | if far { KEYEVENTF_EXTENDEDKEY } else { KEYBD_EVENT_FLAGS(0) };
         let scan = unsafe { MapVirtualKeyW(key.0 as u32, MAPVK_VK_TO_VSC) } as u16;
-        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, ..Default::default() } } }
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: key, wScan: scan, dwFlags: flags, dwExtraInfo: crate::cast::MINE, ..Default::default() } } }
     };
     // All at once: nothing that is pressed for real gets between them
     let all: Vec<INPUT> = strokes(&held).into_iter().map(one).collect();
@@ -809,6 +809,7 @@ unsafe extern "system" fn heard(code: i32, what: WPARAM, about: LPARAM) -> LRESU
             return pass();
         }
         hold(0);
+        crate::cast::hear(what, about);
         if leaving {
             unsafe { PostQuitMessage(0) };
         }
@@ -819,6 +820,7 @@ unsafe extern "system" fn heard(code: i32, what: WPARAM, about: LPARAM) -> LRESU
     if !again && press.is_none() {
         return pass();
     }
+    crate::cast::hear(what, about);
     if let Some(press) = press.filter(|p| !again || matches!(p, Press::Up | Press::Down)) {
         hold(key);
         EAR.with(|e| if let Some(e) = e.borrow().as_ref() { (e.tell)(press) });

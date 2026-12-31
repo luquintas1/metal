@@ -46,6 +46,7 @@ pub struct DockApp {
 pub struct Snap {
     pub cpu: Vec<f32>, // 0 to 1, the newest at the end
     pub memory: f32,
+    pub memories: Vec<f32>, // The same, as `cpu`
     pub down: u64, // Bytes per second
     pub up: u64,
     pub net: crate::net::Net,
@@ -62,10 +63,11 @@ pub struct Snap {
     pub recent: Vec<isize>, // Windows, the last one used first
     pub trash: bool, // There is something in it
     pub privacy: crate::privacy::Look, // Who uses the microphone and the camera. Always the current one too
+    pub recording: Option<u64>, // For how many seconds. Always the current one too
+    pub notices: u32, // Notifications that came since the user last looked at them. Always the current one too
     pub island: f32, // Room for it in the middle of the bar, in points. Also always the current one
     pub settings: crate::settings::Settings, // Always the current ones, whatever is published
     pub update: Option<String>, // A version that is newer than this one
-    pub pet: crate::pet::Look, // How the bunny is. Always the current one too
 }
 
 impl Snap {
@@ -93,6 +95,9 @@ pub struct Hub {
     ask: Mutex<Option<std::sync::mpsc::Sender<String>>>,
     /// The bars and docks of each monitor, to go away while something is in full screen there
     pub handles: Mutex<Vec<((i32, i32), WindowHandle)>>,
+    /// The bar and the island of each monitor, that has to stay over it. As Windows knows them: only
+    /// the thread of the windows can ask a `WindowHandle` for that
+    pub bars: Mutex<HashMap<(i32, i32), [Option<isize>; 2]>>,
     /// Hears when a game takes the whole screen, and when it is over
     pub game: Mutex<Option<std::sync::mpsc::Sender<bool>>>,
     /// Whether the user asked to see Windows' taskbar
@@ -132,13 +137,13 @@ impl Hub {
 
     pub fn publish(&self, mut snap: Snap) {
         snap.settings = crate::settings::now();
-        // Hidden, no time passes for it
-        snap.pet = if snap.settings.bunny { crate::pet::look() } else { Default::default() };
         snap.island = if snap.settings.island { self.island.load(Ordering::Relaxed) as f32 } else { 0.0 };
         {
             let mut old = lock(&self.snap);
             // Read with the lock: an older one that came later would say muted of an open microphone
             snap.privacy = crate::privacy::seen(snap.settings.privacy);
+            snap.recording = crate::record::seconds();
+            snap.notices = crate::toasts::fresh();
             if **old == snap {
                 return;
             }
